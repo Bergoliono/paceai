@@ -26,11 +26,13 @@ async function contar({ uid, token }) {
 
 const num = (x) => { const n = Number(String(x ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 && n < 2000 ? n : 0; };
 const num2 = (x) => { const n = Number(x); return Number.isFinite(n) && n > 0 && n < 100000 ? n : 0; };
+const lim = (x, a, b) => Math.min(b, Math.max(a, x));
 const texto = (x, n = 80) => String(x ?? '').slice(0, n), lista = (l, n = 8) => (Array.isArray(l) ? l.slice(0, n).map((x) => texto(x)) : []);
 export function limpar(p = {}) {
   const o = {};
   for (const k of ['esporte', 'tipo', 'motivo', 'meta', 'prazo', 'hoje', 'base', 'modo', 'semanaNormal']) o[k] = texto(p[k]);
-  for (const k of ['idade', 'peso', 'altura', 'fcrep', 'fcmax', 'ftp', 't5k', 'dias', 'tempo']) { const n = Number(String(p[k] ?? '').replace(',', '.')); if (Number.isFinite(n) && n > 0 && n < 1000) o[k] = n; }
+  if (T.ehData(p.prova)) o.prova = p.prova;
+  for (const k of ['idade', 'peso', 'altura', 'fcrep', 'fcmax', 'ftp', 't5k', 'dias', 'tempo', 'kmProva']) { const n = Number(String(p[k] ?? '').replace(',', '.')); if (Number.isFinite(n) && n > 0 && n < 1000) o[k] = n; }
   for (const k of ['antes', 'saude', 'remedio', 'dor', 'onde', 'aparelho']) o[k] = lista(p[k]);
   o.treinos = (Array.isArray(p.treinos) ? p.treinos.slice(0, 5) : []).map((t) => ({ data: texto(t?.data, 10), km: num(t?.km), min: num(t?.min) }));
   o.historia = texto(p.historia, 1000);
@@ -50,6 +52,7 @@ Regras que não podem ser quebradas:
 - Devolva os 7 dias, de Segunda a Domingo. Dia sem treino tem fases vazias e nome "Descanso".
 - Respeite todos os números de "limites". Nunca ponha dois dias com zona 4 ou 5 seguidos.
 - O total de minutos pode ficar até 10% acima da semana base, nunca mais. Na dúvida, menos.
+- Se vier "prova", a semana inteira serve àquela data. Respeite a fase: em semana leve, descanso antes da prova, semana da prova ou recuperação, não passe do total da semana base nem acrescente treino forte. Mantenha iguais à semana base o dia da prova e os três dias antes dele.
 - Use a história da pessoa. Quem já foi atleta recupera o fôlego antes de tendões e articulações: não confunda passado com condição atual.
 - Repetições viram fases separadas (Tiro 1 de 4, Respira, Tiro 2 de 4...).
 - Não dê diagnóstico, não fale de remédio e não prometa resultado.
@@ -67,23 +70,30 @@ export default async function handler(req, res) {
     if (!['Ciclismo', 'Corrida'].includes(p.esporte) || !(p.idade >= 18 && p.idade <= 100)) return res.status(400).json({ erro: 'perfil' });
     if (T.triagem(p).bloqueado) return res.status(400).json({ erro: 'medico' });
 
-    let volume = T.volumeInicial(p), anterior = null;
+    // A semana vem do aparelho (fuso da pessoa): só aceita uma segunda-feira perto de hoje.
+    const ini = req.body?.inicio, inicio = T.ehData(ini) && new Date(ini + 'T00:00Z').getUTCDay() === 1 && Math.abs(T.difDias(new Date().toISOString().slice(0, 10), ini)) <= 15 ? ini : null;
+    let ref = T.volumeInicial(p), anterior = null;
     const a = req.body?.anterior;
     if (Array.isArray(a?.semana) && a.semana.length === 7) {
       const semana = a.semana.map((s, i) => ({ dia: T.DIAS[i], nome: texto(s?.nome, 40), como: ['facil', 'ok', 'pesado', 'nao'].includes(s?.como) ? s.como : null, dor: s?.dor === true, nota: texto(s?.nota, 200), feito: s?.feito ? { seg: Math.min(43200, num2(s.feito.seg)), km: num2(s.feito.km) } : null, fases: (Array.isArray(s?.fases) ? s.fases.slice(0, 40) : []).map((f) => ({ nome: texto(f?.nome, 40), min: Math.min(300, Math.max(0, Number(f?.min) || 0)), zona: Number(f?.zona) || 1 })) }));
       const l = T.limites(p), px = T.proximoVolume({ semana });
-      volume = Math.min(px.volume, l.dias * l.tempo * 1.15);
+      ref = Math.min(px.volume, l.dias * l.tempo * 1.15);
+      // Numa semana leve o total cai de propósito: a próxima parte da carga cheia, não da reduzida.
+      const cheia = num2(a.ref), total = T.totalSemana(semana);
+      if (cheia && total) ref = Math.min(cheia * lim(px.volume / total, 0.75, 1.08), l.dias * l.tempo * 1.15);
       if (semana.some((s) => s.dor)) p.dor = [...p.dor.filter((x) => x !== 'Nenhuma'), 'Dor na última semana'];
       anterior = { motivo: px.motivo, treinos: semana.filter((s) => s.fases.length).map((s) => ({ dia: s.dia, nome: s.nome, minutos: T.minutos(s), minutosFeitos: T.feitoMin(s), km: s.feito?.km || undefined, como: s.como || 'não respondeu', dor: s.dor, nota: s.nota })) };
     }
-    const base = T.semanaBase(p, volume), segura = (aviso) => res.status(200).json({ ia: false, aviso, semana: base, resumo: anterior?.motivo || '' });
+    const primeira = !anterior, fase = T.faseDa(p, inicio, primeira), desde = lim(Math.floor(num2(req.body?.desde)), 0, 6);
+    const base = T.semanaBase(p, ref, { inicio, desde, primeira }), comum = { ref: Math.round(ref), fase };
+    const segura = (aviso) => res.status(200).json({ ia: false, aviso, semana: base, resumo: T.resumoFase(fase, anterior), ...comum });
 
     if (!u.confirmado) return segura('email');
     const barrado = await contar(u);
     if (barrado) return segura(barrado);
 
-    const { liberado, treinos, ...atleta } = p;
-    const pedido = { atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: T.limites(p), prazoCurto: T.prazoCurto(p), semanaAnterior: anterior, semanaBase: base };
+    const { liberado, treinos, ...atleta } = p, falta = inicio && p.prova ? T.difDias(inicio, p.prova) : null;
+    const pedido = { atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: T.limites(p), prazoCurto: T.prazoCurto(p), prova: fase && { data: p.prova, km: T.kmProva(p) || undefined, diasDepoisDaSegunda: falta, semanasAteLa: Math.max(0, Math.floor(falta / 7)), fase: T.FASES[fase].join(': ') }, semanaAnterior: anterior, semanaBase: base };
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', signal: AbortSignal.timeout(100000),
       headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
@@ -92,9 +102,11 @@ export default async function handler(req, res) {
     const d = await r.json();
     if (!r.ok || d.stop_reason !== 'end_turn') { console.error('IA', r.status, d.error?.type, d.stop_reason); return segura('ia'); }
     console.log('uso', d.usage?.input_tokens, d.usage?.output_tokens);
-    const o = JSON.parse(d.content.filter((b) => b.type === 'text').at(-1).text), erros = T.valida(o.semana, p, base);
+    const o = JSON.parse(d.content.filter((b) => b.type === 'text').at(-1).text);
+    if (o.semana?.length === 7) o.semana = T.travaProva(o.semana, base, p, inicio).map((s, i) => (i < desde ? base[i] : s));
+    const erros = T.valida(o.semana, p, base, inicio);
     if (erros.length) { console.warn('recusada', erros.join('; ')); return segura('conferencia'); }
-    return res.status(200).json({ ia: true, semana: o.semana, resumo: texto(o.resumo, 900) });
+    return res.status(200).json({ ia: true, semana: o.semana, resumo: texto(o.resumo, 900), ...comum });
   } catch (e) {
     console.error('planilha', e.name, e.message);
     return res.status(500).json({ erro: 'servidor' });

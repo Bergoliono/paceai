@@ -1,6 +1,7 @@
 import * as D from './dados.js';
 import * as T from './treino.js';
 import { NOME } from './marca.js';
+import { CICLISTA, CORREDOR } from './figuras.js';
 
 const $app = document.getElementById('app'), $aviso = document.getElementById('aviso');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +25,7 @@ const passos = (p) => {
     { k: 'tipo', q: bike ? 'Que tipo de pedal?' : 'Que tipo de corrida?', a: 'Escolha o principal.', o: bike ? ['Estrada', 'Mountain bike', 'Gravel', 'Rolo em casa'] : ['Rua', 'Trilha', 'Esteira'] },
     { k: 'motivo', q: 'O que te traz aqui?', a: 'Não existe resposta certa. Saúde vale tanto quanto prova.', o: ['Cuidar da saúde', 'Emagrecer', 'Voltar à forma', 'Fazer uma prova', 'Melhorar meu desempenho'] },
     { k: 'meta', q: 'Aonde você quer chegar?', a: 'Sua planilha é montada a partir daqui.', o: metas },
-    { k: 'prazo', q: 'Para quando?', a: 'Se o prazo for curto demais, eu aviso.', o: ['Sem data marcada', 'Em 2 meses', 'Em 3 a 4 meses', 'Em 6 meses ou mais'] },
+    { k: 'prazo', t: 'prazo', q: 'Para quando?', a: 'Com a data da prova, a planilha é contada de trás para frente, com o descanso no lugar certo.', o: PRAZOS },
     { k: 'corpo', t: 'numeros', q: 'Seu corpo hoje', a: 'Dá para mudar depois, em Ajustes.', n: [['idade', 'Idade', 'anos', 18, 100], ['peso', 'Peso', 'kg', 30, 250], ['altura', 'Altura', 'cm', 120, 230]] },
     { k: 'hoje', q: 'Quanto você treina hoje?', a: 'Pense nos últimos 3 meses, em qualquer esporte.', o: ['Estou parado', '1 a 2 vezes por semana', '3 a 4 vezes por semana', '5 vezes ou mais'] },
     p.hoje !== 'Estou parado' && { k: 'treinos', t: 'treinos', q: 'Seus últimos 5 treinos', a: 'Pode ser aproximado. É daqui que sai a sua carga inicial.' },
@@ -43,6 +44,20 @@ const passos = (p) => {
     { k: 'modo', q: 'Como quer receber a planilha?', a: 'Dá para trocar quando quiser, em Ajustes.', o: MODOS(p) }
   ].filter(Boolean);
 };
+const PRAZOS = ['Sem data marcada', 'Em 2 meses', 'Em 3 a 4 meses', 'Em 6 meses ou mais'], MARCADA = 'Data marcada';
+const okProva = (x) => T.ehData(x) && T.difDias(T.hojeISO(), x) >= 1 && T.difDias(T.hojeISO(), x) <= 730;
+const dataBR = (x) => data(x).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: data(x).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }).replace(/^./, (c) => c.toUpperCase());
+const dias = (n) => (n === 1 ? '1 dia' : n + ' dias'), semanas = (n) => (n === 1 ? '1 semana' : n + ' semanas');
+function contagem(p) {
+  if (!p.prova) return '<h2>Tem data?</h2><p>Coloque acima. Dá para mudar depois, em Ajustes.</p>';
+  if (!okProva(p.prova)) return '<h2>Confira a data</h2><p>Ela precisa ser de amanhã em diante, em até 2 anos.</p>';
+  const f = T.difDias(T.hojeISO(), p.prova), d = T.semanasDescanso(p) * 7;
+  return `<h2>${f === 1 ? 'Falta 1 dia' : `Faltam ${f} dias`}</h2><p>${dataBR(p.prova)}. ${f > d + 7 ? `Treino crescendo até lá, com o descanso nos últimos ${d} dias.` : 'Está bem perto: agora o melhor é chegar descansado.'}</p>`;
+}
+function campoProva(p) {
+  const a = T.hojeISO(), km = T.kmDaMeta(p) ? '' : `<label class="campo">Distância<span><input inputmode="decimal" autocomplete="off" placeholder="0" data-n="kmProva" value="${esc(p.kmProva)}">km</span></label>`;
+  return `<label class="campo data">Data da prova<input type="date" data-d="prova" min="${T.maisDias(a, 1)}" max="${T.maisDias(a, 730)}" value="${esc(p.prova)}"></label>${km}<div class="card info" id="conta-prova">${contagem(p)}</div>`;
+}
 const MODOS = (p) => [p.esporte === 'Ciclismo' ? 'Potência (watts)' : 'Ritmo (min por km)', 'Batimentos (bpm)', 'Tempo e sensação'];
 const SOZINHAS = ['Nada disso', 'Não tomo', 'Nenhuma', 'Nunca treinei', 'Só o celular'], TEMPOS = [30, 45, 60, 90, 120];
 const nTempo = (m) => (m < 60 ? m + ' min' : m % 60 ? '1h30' : m / 60 + ' h');
@@ -51,6 +66,7 @@ const okNum = (p, s) => s.n.every(([k, , , a, b]) => (s.livre && !p[k]) || (valo
 function completo(p, s) {
   if (s.t === 'numeros') return okNum(p, s);
   if (s.t === 'rotina') return p.dias && p.tempo;
+  if (s.t === 'prazo') return p.prova ? okProva(p.prova) : PRAZOS.includes(p.prazo);
   if (s.t) return true;
   return s.v ? (p[s.k] || []).length > 0 : s.o.includes(p[s.k]);
 }
@@ -59,6 +75,7 @@ function telaPasso() {
   const p = G.perfil, l = passos(p), i = Math.max(0, l.findIndex((x) => x.k === G.passo)), s = l[i];
   let c = '';
   if (s.o) c = `<div class="ops">${s.o.map((o) => `<button data-a="op" data-v="${esc(o)}" aria-pressed="${s.v ? (p[s.k] || []).includes(o) : p[s.k] === o}">${esc(o)}</button>`).join('')}</div>`;
+  if (s.t === 'prazo') c = `<div class="pilha">${campoProva(p)}</div><h2 style="margin-top:14px">Ainda sem data certa?</h2>${c}`;
   if (s.t === 'numeros') c = `<div class="pilha">${s.n.map((n) => campoNum(p, n)).join('')}</div>`;
   if (s.t === 'historia') c = `<textarea class="texto" style="min-height:300px" maxlength="1000" data-t="historia" aria-label="Sua história" placeholder="Ex.: pedalei na estrada por 10 anos e competi. Depois corri provas de trilha. Hoje quero voltar sem me machucar.">${esc(p.historia)}</textarea><p class="mut peq" id="conta" style="text-align:right">${(p.historia || '').length} de 1000 letras</p>`;
   if (s.t === 'treinos') c = `<div class="tr cab"><span>Data</span><span>km</span><span>minutos</span></div><div class="pilha">${p.treinos.map((t, j) => `<div class="tr"><input type="date" aria-label="Data do treino ${j + 1}" data-tr="${j},data" value="${esc(t.data)}"><input inputmode="decimal" aria-label="Km do treino ${j + 1}" placeholder="0" data-tr="${j},km" value="${esc(t.km)}"><input inputmode="numeric" aria-label="Minutos do treino ${j + 1}" placeholder="0" data-tr="${j},min" value="${esc(t.min)}"></div>`).join('')}</div><div class="card info" id="soma">${soma(p)}</div>`;
@@ -76,10 +93,12 @@ function soma(p) {
 
 // ---------- resultado da anamnese
 function telaResultado() {
-  const p = G.perfil, t = T.triagem(p), pc = T.prazoCurto(p), m = T.modoReal(p), dor = (p.dor || []).filter((x) => x !== 'Nenhuma'), b = [];
+  const p = G.perfil, t = T.triagem(p), pc = T.prazoCurto(p), lc = T.longoCurto(p), m = T.modoReal(p), dor = (p.dor || []).filter((x) => x !== 'Nenhuma'), b = [];
   b.push(['', p.meta, `${p.idade} anos, ${p.peso} kg, ${p.altura} cm. Hoje: ${p.hoje.toLowerCase()}. Cabem ${p.dias} treinos de ${nTempo(p.tempo)}.`]);
   if (t.grave || t.cuidado) b.push(['alerta', 'Fale com seu médico antes', p.liberado ? 'Você disse que já tem a liberação. Pare e procure ajuda se sentir dor no peito, tontura ou falta de ar fora do normal.' : t.grave ? 'Pelo que você marcou, só monto a planilha depois da liberação médica.' : 'Peça a liberação dele para treinar. Até lá, sua planilha fica só com treinos leves.']);
-  if (pc) b.push(['escuro', 'O prazo está curto', `O mais seguro são umas ${pc.pede} semanas, e você pediu ${pc.tem}. Sugiro uma meta menor antes.`]);
+  if (T.provaDe(p)) b.push(['info', 'Prova: ' + dataBR(p.prova).toLowerCase(), `${T.difDias(T.hojeISO(), p.prova) === 1 ? 'É amanhã' : `Faltam ${dias(T.difDias(T.hojeISO(), p.prova))}`}. Conto cada semana a partir desse dia, com ${semanas(T.semanasDescanso(p))} de descanso antes.`]);
+  if (pc) b.push(['escuro', 'O prazo está curto', `O mais seguro são umas ${pc.pede} semanas, e ${T.provaDe(p) ? 'até a prova dá ' + semanas(pc.tem) : 'você pediu ' + pc.tem}. Sugiro uma meta menor antes, ou ir sem pressa, só para completar.`]);
+  if (lc) b.push(['', 'Falta tempo para o treino longo', `Com ${nTempo(p.tempo)} por treino, o maior chega a ${lc.cabe} minutos. Para esta meta, o ideal é chegar perto de ${lc.pede}. Se conseguir um dia mais livre, aumente o tempo em Ajustes.`]);
   if ((p.antes || []).includes('Já fui atleta')) b.push(['', 'Sua história conta', 'O fôlego costuma voltar antes das articulações. Vou segurar o volume no começo.']);
   if (m === 'esforco' && !p.modo.startsWith('Tempo')) b.push(['', 'Planilha por tempo e sensação', p.modo.startsWith('Bat') ? 'Você pediu por batimentos, mas seu remédio segura a frequência.' : p.esporte === 'Ciclismo' ? 'Para usar potência preciso do seu FTP. Quando souber, coloque em Ajustes.' : 'Para usar ritmo preciso do seu tempo nos 5 km. Quando souber, coloque em Ajustes.']);
   if (dor.length) b.push(['', 'Cuidado com: ' + dor.join(', ').toLowerCase(), 'A carga sobe devagar. Dor que piora ou não passa precisa de um profissional.']);
@@ -93,6 +112,8 @@ const data = (s) => { const [a, m, d] = s.split('-').map(Number); return new Dat
 const mais = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 function inicioPlano(ant) {
   const h = new Date(), seg = mais(h, -((h.getDay() + 6) % 7)), novo = (h.getDay() + 6) % 7 <= 1 ? seg : mais(seg, 7);
+  const pr = T.provaDe(G.perfil), nesta = pr && T.difDias(iso(seg), pr) >= 0 && T.difDias(iso(seg), pr) <= 6;
+  if (nesta && (!ant || ant < iso(seg))) return iso(seg); // prova nesta semana: não dá para esperar segunda
   if (ant) { const dep = mais(data(ant), 7); return iso(dep > seg || iso(dep) === iso(seg) ? dep : novo); }
   return iso(novo);
 }
@@ -102,15 +123,37 @@ const AVISOS = { email: 'Confirme seu e-mail para a IA personalizar a próxima. 
 async function montar(anterior) {
   if (ocupado) return; ocupado = true; desenhar();
   try {
+    const inicio = inicioPlano(anterior?.inicio), i = T.difDias(inicio, T.hojeISO()), desde = i > 0 && i < 7 && i > (G.perfil.prova && T.faseDa(G.perfil, inicio) === 'prova' ? 0 : 1) ? i : 0;
     if (!conta.confirmado) conta.confirmado = await D.confirmado().catch(() => false);
-    const r = await fetch('/api/planilha', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await D.chave() }, body: JSON.stringify({ perfil: G.perfil, anterior: anterior && { semana: anterior.semana } }) });
+    const r = await fetch('/api/planilha', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await D.chave() }, body: JSON.stringify({ perfil: G.perfil, inicio, desde, anterior: anterior && { semana: anterior.semana, ref: anterior.ref } }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { avisar({ entrar: 'Sua entrada expirou. Saia e entre de novo.', medico: 'Falta a liberação médica.', perfil: 'Falta preencher seus dados em Ajustes.' }[d.erro] || 'Não consegui montar agora. Tente de novo.'); return; }
     if (anterior) G.planos = [...(G.planos || []), anterior].slice(-12);
-    G.plano = { inicio: inicioPlano(anterior?.inicio), semana: d.semana, resumo: d.resumo || '', ia: d.ia, aviso: d.ia ? '' : AVISOS[d.aviso] || '', n: (anterior?.n || 0) + 1 };
+    G.plano = { inicio, semana: d.semana, ref: d.ref, fase: d.fase || null, resumo: d.resumo || '', ia: d.ia, aviso: d.ia ? '' : AVISOS[d.aviso] || '', n: (anterior?.n || 0) + 1 };
     G.passo = 'pronto'; await salvar(); tela = 'planilha';
   } catch (e) { erro(e); } finally { ocupado = false; desenhar(); scrollTo(0, 0); }
 }
+
+// Mudou a data da prova com a semana em andamento: refaz só os dias que faltam.
+function acertarSemana() {
+  const pl = G.plano, h = pl ? idxHoje() : 9; if (h > 6) return false;
+  const primeira = pl.n === 1, fase = T.faseDa(G.perfil, pl.inicio, primeira), calma = ['descanso', 'prova', 'volta'];
+  if (!calma.includes(fase) && !calma.includes(pl.fase)) { pl.fase = fase; return false; }
+  const nova = T.semanaBase(G.perfil, pl.ref || T.totalSemana(pl.semana), { inicio: pl.inicio, primeira });
+  pl.semana = pl.semana.map((s, i) => (i < h || s.como ? { ...s, ...(nova[i].prova ? nova[i] : {}), prova: nova[i].prova } : nova[i])); pl.semana.forEach((s) => { if (!s.prova) delete s.prova; });
+  pl.fase = fase; pl.ia = false; pl.aviso = ''; pl.resumo = 'Refiz os dias que faltam por causa da data da prova. ' + T.resumoFase(fase); return true;
+}
+const faltaProva = () => { const p = T.provaDe(G.perfil); return p ? T.difDias(T.hojeISO(), p) : null; };
+const CORF = { base: '#6db8f5', sobe: '#2f6bff', forte: '#f08a00', leve: '#6db8f5', descanso: '#12a594', prova: '#12141a', volta: '#6db8f5' };
+function cartaoProva() {
+  const p = G.perfil, f = faltaProva(); if (f == null || f < -14) return '';
+  if (f < 0) return '<div class="card info"><h2>Prova concluída</h2><p class="peq">Estas semanas são de recuperação. Quando tiver a próxima data, coloque em Ajustes.</p></div>';
+  const l = T.caminho(p, G.plano.inicio, G.plano.n === 1), m = Math.max(...l.map((s) => s.tam)), tipos = ['base', 'sobe', 'forte', 'leve', 'descanso', 'prova'].filter((k) => l.some((s) => s.fase === k)), nome = { base: 'Base', sobe: 'Subindo', forte: 'Mais forte', leve: 'Leve', descanso: 'Descanso', prova: 'Prova' };
+  const leg = tipos.filter((k) => k !== 'leve' || !tipos.includes('base')).map((k) => [CORF[k], k === 'base' && tipos.includes('leve') ? 'Base e semanas leves' : nome[k]]);
+  return `<div class="card"><h2>${f === 0 ? 'A prova é hoje' : f === 1 ? 'A prova é amanhã' : `Faltam ${f} dias para a prova`}</h2><p class="mut peq">${dataBR(p.prova)}</p>${l.length > 1 ? `<div class="caminho" role="img" aria-label="${semanas(l.length)} até a prova: ${esc(l.map((s) => nome[s.fase]).join(', '))}">${l.map((s) => `<i style="height:${Math.max(8, s.tam / m * 84)}px;background:${CORF[s.fase]}"></i>`).join('')}</div><div class="cores">${leg.map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div><p class="mut peq">Cada barra é uma semana. O tamanho é uma previsão e muda com o que você treinar.</p>` : ''}</div>`;
+}
+const DICAS = ['Coma o que você já está acostumado.', 'Nada novo hoje: roupa, tênis e gel só os já testados.', 'Comece mais devagar do que a vontade pede.', 'Dor no peito, tontura ou falta de ar fora do normal: pare e peça ajuda.'];
+const cartaoDia = (s, i) => `<div class="card escuro"><h2>${esc(s.nome)}</h2><p>${esc(s.porque)}</p></div><div class="card"><h2>Antes da largada</h2>${DICAS.map((d) => `<p class="mut">${d}</p>`).join('')}</div>${s.como ? '' : `<button class="btn" data-a="iniciar" data-i="${i}">${PLAY}Gravar a prova</button>`}<button class="btn claro" data-a="abrir" data-i="${i}">Contar como foi</button>`;
 
 function perfil(fases, w, h, gap, r) {
   const t = fases.reduce((a, f) => a + f.min, 0), u = (w - gap * (fases.length - 1)) / t; let x = 0;
@@ -123,10 +166,10 @@ const COMO = { facil: 'Fácil demais', ok: 'Na medida', pesado: 'Pesado', nao: '
 
 function telaHoje() {
   const i = idxHoje(), pl = G.plano;
-  if (i < 0) { const f = pl.semana.findIndex((s) => s.fases.length), s = pl.semana[f]; return `<h1>Começa ${dm(data(pl.inicio))}</h1><p class="mut">Seu primeiro treino é ${pl.semana[f].dia.toLowerCase()}.</p>${cartao(s, f)}`; }
+  if (i < 0) { const f = pl.semana.findIndex((s) => s.fases.length || s.prova), s = pl.semana[f]; return `<h1>Começa ${dm(data(pl.inicio))}</h1><p class="mut">Seu primeiro treino é ${pl.semana[f].dia.toLowerCase()}.</p>${s.prova ? cartaoDia(s, f) : cartao(s, f)}`; }
   if (i > 6) return `<h1>Semana encerrada</h1><p class="mut">Conte como foi e eu monto a próxima.</p>${proxima()}`;
   const s = pl.semana[i], feitos = pl.semana.filter((x) => x.como && x.como !== 'nao').length, tot = pl.semana.filter((x) => x.fases.length).length;
-  return `<h1>${esc(s.fases.length ? s.nome : 'Hoje é descanso')}</h1><p class="mut">${s.dia}, ${dm(new Date())}</p>${s.fases.length ? cartao(s, i) : `<div class="card"><p>${esc(s.porque)}</p></div>`}<div class="card"><h2>${feitos} de ${tot} treinos feitos</h2><div class="barra" style="margin-top:12px;height:10px;border-radius:5px"><i style="width:${tot ? feitos / tot * 100 : 0}%;background:#12a594"></i></div></div>`;
+  return `<h1>${esc(s.prova || s.fases.length ? s.nome : 'Hoje é descanso')}</h1><p class="mut">${s.dia}, ${dm(new Date())}</p>${s.prova ? cartaoDia(s, i) : s.fases.length ? cartao(s, i) : `<div class="card"><p>${esc(s.porque)}</p></div>`}${faltaProva() > 0 ? `<button class="card linha" data-a="ir" data-t="planilha"><h2>${faltaProva() === 1 ? 'A prova é amanhã' : `Faltam ${faltaProva()} dias para a prova`}</h2><p class="mut peq">${T.FASES[pl.fase] ? T.FASES[pl.fase][0] : 'Ver a planilha'}</p></button>` : ''}<div class="card"><h2>${feitos} de ${tot} treinos feitos</h2><div class="barra" style="margin-top:12px;height:10px;border-radius:5px"><i style="width:${tot ? feitos / tot * 100 : 0}%;background:#12a594"></i></div></div>`;
 }
 const cartao = (s, i) => `<div class="card">${grafico(s)}${legenda(s)}</div>${s.como ? '' : `<button class="btn" data-a="iniciar" data-i="${i}">${PLAY}Iniciar treino</button>`}<button class="btn claro" data-a="abrir" data-i="${i}">Ver passo a passo</button><div class="card"><h2>Por que este treino</h2><p class="mut">${esc(s.porque)}</p></div>`;
 
@@ -137,18 +180,18 @@ function proxima() {
 function telaPlanilha() {
   const pl = G.plano, h = idxHoje(), ini = data(pl.inicio), tot = T.totalSemana(pl.semana);
   return `<h1>Semana ${pl.n}</h1><p class="mut">${dm(ini)} a ${dm(mais(ini, 6))}, ${Math.floor(tot / 60)}h${String(tot % 60).padStart(2, '0')} de treino</p>
-${pl.resumo ? `<div class="card"><h2>${pl.ia ? 'Seu técnico diz' : 'O que mudou'}</h2><p class="mut">${esc(pl.resumo)}</p></div>` : ''}${pl.aviso ? `<div class="card info peq">${esc(pl.aviso)}</div>` : ''}
-<div class="card" style="padding:8px 14px">${pl.semana.map((s, i) => `<button class="dia ${i === h ? 'hoje' : s.como && s.como !== 'nao' ? 'feito' : ''}" data-a="abrir" data-i="${i}" ${s.fases.length ? '' : 'disabled'}><span class="bola">${s.dia[0]}</span><span><strong>${esc(s.nome)}</strong><small>${s.como ? COMO[s.como] : s.dia}</small></span>${s.fases.length ? `<svg aria-hidden="true" width="58" height="26">${perfil(s.fases, 58, 26, s.fases.length > 12 ? .5 : 1.5, 2.5)}</svg><b>${T.minutos(s)} min</b>` : '<span></span><span></span>'}</button>`).join('')}</div>${proxima()}`;
+${pl.resumo ? `<div class="card"><h2>${pl.ia ? 'Seu técnico diz' : pl.n === 1 ? 'Sua semana' : 'O que mudou'}</h2><p class="mut">${esc(pl.resumo)}</p></div>` : ''}${pl.aviso ? `<div class="card info peq">${esc(pl.aviso)}</div>` : ''}
+${cartaoProva()}<div class="card" style="padding:8px 14px">${pl.semana.map((s, i) => `<button class="dia ${i === h ? 'hoje' : s.como && s.como !== 'nao' ? 'feito' : ''}" data-a="abrir" data-i="${i}" ${s.fases.length || s.prova ? '' : 'disabled'}><span class="bola">${s.dia[0]}</span><span><strong>${esc(s.nome)}</strong><small>${s.como ? COMO[s.como] : s.dia}</small></span>${s.fases.length ? `<svg aria-hidden="true" width="58" height="26">${perfil(s.fases, 58, 26, s.fases.length > 12 ? .5 : 1.5, 2.5)}</svg><b>${T.minutos(s)} min</b>` : s.prova ? '<span class="etq">Prova</span>' : '<span></span><span></span>'}</button>`).join('')}</div>${proxima()}`;
 }
 function telaTreino() {
   const s = G.plano.semana[dia], j = s.fases;
-  return `<div class="topo"><button class="volta" data-a="ir" data-t="planilha" aria-label="Voltar"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button></div><h1>${esc(s.nome)}</h1><p class="mut">${s.dia}, ${T.minutos(s)} minutos</p>
-<div class="card">${grafico(s, 150)}</div><div class="card">${j.map((f) => `<div class="faixa"><i style="background:${COR[f.zona]}"></i><span><strong style="font-weight:600">${esc(f.nome)}</strong><br><span class="mut peq">${esc(T.alvo(f.zona, G.perfil))}</span></span><b>${f.min} min</b></div>`).join('')}</div>
-${s.feito ? `<div class="card"><h2>O que você fez</h2><p class="mut">${feitoTxt(s)}</p></div>` : s.como ? '' : `<button class="btn" data-a="iniciar" data-i="${dia}">${PLAY}Iniciar treino</button>`}
+  return `<div class="topo"><button class="volta" data-a="ir" data-t="planilha" aria-label="Voltar"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button></div><h1>${esc(s.nome)}</h1><p class="mut">${s.dia}${s.prova ? '' : `, ${T.minutos(s)} minutos`}</p>
+${s.prova ? `<div class="card"><h2>Antes da largada</h2>${DICAS.map((d) => `<p class="mut">${d}</p>`).join('')}</div>` : `<div class="card">${grafico(s, 150)}</div>`}<div class="card" ${s.prova ? 'hidden' : ''}>${j.map((f) => `<div class="faixa"><i style="background:${COR[f.zona]}"></i><span><strong style="font-weight:600">${esc(f.nome)}</strong><br><span class="mut peq">${esc(T.alvo(f.zona, G.perfil))}</span></span><b>${f.min} min</b></div>`).join('')}</div>
+${s.feito ? `<div class="card"><h2>O que você fez</h2><p class="mut">${feitoTxt(s)}</p></div>` : s.como ? '' : `<button class="btn" data-a="iniciar" data-i="${dia}">${PLAY}${s.prova ? 'Gravar a prova' : 'Iniciar treino'}</button>`}
 <h2 style="margin-top:8px">Como foi?</h2><div class="quad dois">${Object.entries(COMO).map(([k, n]) => `<button data-a="como" data-v="${k}" aria-pressed="${s.como === k}">${n}</button>`).join('')}</div>
 ${s.como && s.como !== 'nao' ? `<div class="ops"><button data-a="dor" aria-pressed="${!!s.dor}">Senti dor neste treino</button></div><textarea class="texto" maxlength="200" data-t="nota" placeholder="Quer contar algo? Sono, calor, falta de tempo...">${esc(s.nota)}</textarea>` : ''}
 ${s.dor ? '<div class="card alerta peq">Dor forte, que piora ou não passa: pare e procure um profissional. Dor no peito, desmaio ou falta de ar: ligue 192.</div>' : ''}
-<div class="fim">${s.como ? '<button class="btn" data-a="salvarTreino">Salvar</button>' : '<button class="btn claro" data-a="furou">Não vou conseguir neste dia</button>'}</div>`;
+<div class="fim">${s.como ? '<button class="btn" data-a="salvarTreino">Salvar</button>' : s.prova ? '' : '<button class="btn claro" data-a="furou">Não vou conseguir neste dia</button>'}</div>`;
 }
 
 // ---------- gravação
@@ -205,9 +248,9 @@ const CLARO = { 1: '#6db8f5', 2: '#6f9bff', 3: '#35c7b5', 4: '#ff9f2e', 5: '#ff6
 function telaGravar() {
   const s = G.plano.semana[dia], f = T.faseEm(s.fases, corrido() / 1000 + R.pulo), a = s.fases[f.i], p = s.fases[f.i + 1], cor = R.pausado ? '#8a91a0' : a ? CLARO[a.zona] : '#35c7b5', tot = T.minutos(s);
   const bola = (n, ac, d, g) => `<div><button class="bola ${g ? 'g' : ''}" data-a="${ac}" aria-label="${n}"><svg aria-hidden="true" width="${g ? 36 : 25}" height="${g ? 36 : 25}" viewBox="0 0 24 24" fill="currentColor">${d}</svg></button>${n}</div>`;
-  return `<div class="topo" style="align-items:center"><h1 style="font-size:28px">${esc(R.pausado ? 'Pausado' : a ? a.nome : 'Treino completo')}</h1>${a ? `<span class="selo" style="background:${cor}">${NZ[a.zona - 1]}</span>` : ''}</div>
-<div class="anel"><svg viewBox="0 0 304 304" fill="none" aria-hidden="true"><circle cx="152" cy="152" r="139" stroke="#232833" stroke-width="22"/><circle id="anel" cx="152" cy="152" r="139" stroke="${cor}" stroke-width="22" stroke-linecap="round" transform="rotate(-90 152 152)"/></svg><div><b id="resta"></b><span>${esc(p ? `depois, ${p.nome.toLowerCase()}, ${p.min} min` : a ? 'última parte' : 'pode encerrar')}</span></div></div>
-<div class="alvo"><span>Seu alvo</span><strong>${esc(a ? T.alvo(a.zona, G.perfil) : 'Solte as pernas e beba água')}</strong></div>
+  return `<div class="topo" style="align-items:center"><h1 style="font-size:28px">${esc(R.pausado ? 'Pausado' : a ? a.nome : s.prova ? 'Prova' : 'Treino completo')}</h1>${a ? `<span class="selo" style="background:${cor}">${NZ[a.zona - 1]}</span>` : ''}</div>
+<div class="anel"><svg viewBox="0 0 304 304" fill="none" aria-hidden="true"><circle cx="152" cy="152" r="139" stroke="#232833" stroke-width="22"/><circle id="anel" cx="152" cy="152" r="139" stroke="${cor}" stroke-width="22" stroke-linecap="round" transform="rotate(-90 152 152)"/></svg><div><b id="resta"></b><span>${esc(p ? `depois, ${p.nome.toLowerCase()}, ${p.min} min` : a ? 'última parte' : s.prova ? 'boa prova!' : 'pode encerrar')}</span></div></div>
+<div class="alvo"><span>Seu alvo</span><strong>${esc(a ? T.alvo(a.zona, G.perfil) : s.prova ? 'Comece com calma' : 'Solte as pernas e beba água')}</strong></div>
 <div class="tres"><div><b id="vel"></b>${G.perfil.esporte === 'Ciclismo' ? 'km/h' : 'min por km'}</div><div><b id="km"></b>km</div><div><b id="total"></b>total</div></div>
 <div class="fases" aria-hidden="true">${s.fases.map((x, i) => `<i style="flex:${x.min} 1 0;height:${ALT[x.zona] * 100}%;background:${i > f.i ? '#3a404d' : CLARO[x.zona]};${tot > 60 && x.min < 2 ? 'min-width:2px' : ''}"></i>`).join('')}</div>
 <p id="sinal" class="peq" style="text-align:center;color:#a9afbc"></p>
@@ -237,9 +280,9 @@ function telaAjustes() {
   return `<h1>Ajustes</h1><p class="mut">${esc(conta.email)}</p>${conta.confirmado ? '' : '<div class="card info"><h2>Confirme seu e-mail</h2><p class="peq">A IA só personaliza a planilha depois disso. Veja também o spam.</p><button class="link" data-a="reenviar">Enviar o link de novo</button></div>'}
 <h2 style="margin-top:8px">Seu corpo</h2><div class="pilha">${[['peso', 'Peso', 'kg'], ['altura', 'Altura', 'cm'], ['idade', 'Idade', 'anos'], ['fcrep', 'Batimento em repouso', 'bpm'], ['fcmax', 'Batimento máximo medido', 'bpm'], bike ? ['ftp', 'FTP', 'W'] : ['t5k', '5 km em', 'min']].map((n) => campoNum(p, n)).join('')}</div>
 <div id="faixas">${faixas()}</div>
-<h2 style="margin-top:8px">Seu treino</h2><div class="pilha">${sel('tipo', 'Tipo', o('tipo'))}${sel('meta', 'Objetivo', o('meta'))}${sel('prazo', 'Prazo', o('prazo'))}${sel('modo', 'Planilha por', MODOS(p))}${sel('dias', 'Treinos por semana', [2, 3, 4, 5, 6])}${sel('tempo', 'Tempo por treino', TEMPOS, nTempo)}</div>
+<h2 style="margin-top:8px">Seu treino</h2><div class="pilha">${sel('tipo', 'Tipo', o('tipo'))}${sel('meta', 'Objetivo', o('meta'))}${campoProva(p)}${p.prova ? '<button class="link" data-a="semProva">Tirar a data da prova</button>' : sel('prazo', 'Prazo', o('prazo'))}${sel('modo', 'Planilha por', MODOS(p))}${sel('dias', 'Treinos por semana', [2, 3, 4, 5, 6])}${sel('tempo', 'Tempo por treino', TEMPOS, nTempo)}</div>
 <h2 style="margin-top:8px">Sobre você</h2><textarea class="texto" maxlength="1000" data-t="historia" aria-label="Sua história">${esc(p.historia)}</textarea>
-<button class="btn" data-a="salvarAjustes">Salvar</button><p class="mut peq" style="text-align:center">O que você mudar entra na próxima planilha.</p>
+<button class="btn" data-a="salvarAjustes">Salvar</button><p class="mut peq" style="text-align:center">O que você mudar entra na próxima planilha. A data da prova pode mexer já nesta semana.</p>
 <button class="btn claro" data-a="refazer" data-p="saude">Saúde, remédios e dores</button><button class="btn claro" data-a="trocar">Trocar de esporte</button>
 <button class="btn claro" data-a="sair">Sair</button><a class="link" href="/privacidade.html" target="_blank">Privacidade</a><button class="btn perigo" data-a="apagar">${confirmaApagar ? 'Toque de novo para apagar tudo, sem volta' : 'Apagar minha conta e meus dados'}</button>`;
 }
@@ -253,9 +296,8 @@ function telaLogin() {
 <button class="link" data-a="modo">${c ? 'Já tenho conta' : 'Criar uma conta'}</button>${c ? '' : '<button class="link" data-a="senha" style="padding-top:0">Esqueci a senha</button>'}<p class="mut peq" style="text-align:center">Ao entrar, você aceita a <a href="/privacidade.html" target="_blank">política de privacidade</a>. Para maiores de 18 anos.</p>`;
 }
 function telaEscolha() {
-  let r = ''; for (let k = 0; k < 28; k++) { const a = Math.PI / 2 + Math.PI * (k + .5) / 28; r += `M${Math.min(179, 180 + 16 * Math.cos(a + .5)).toFixed(1)} ${(180 + 16 * Math.sin(a + .5)).toFixed(1)}L${(180 + 146 * Math.cos(a)).toFixed(1)} ${(180 + 146 * Math.sin(a)).toFixed(1)}`; }
-  const arco = (x, d) => `M180 ${180 - x}A${x} ${x} 0 0 ${d} 180 ${180 + x}`;
-  return `<div class="divide"><button data-a="esporte" data-v="Ciclismo" style="background:#12141a">Ciclismo<small>estrada, MTB, rolo</small></button><button data-a="esporte" data-v="Corrida" style="background:#2f6bff">Corrida<small>rua, trilha, esteira</small></button><h1>Escolha seu esporte</h1><svg aria-hidden="true" viewBox="0 0 360 360" fill="none" stroke="#fff"><path d="${arco(166, 0)}" stroke="#ff9f2e" stroke-width="16"/><path d="${arco(152, 0)}" stroke-width="7"/><path d="${r}" stroke-width="1.6"/><path d="${arco(18, 0)}" stroke-width="9"/><path d="${[172, 142, 112, 82, 52].map((x) => arco(x, 1)).join('')}" stroke-width="4"/></svg></div>`;
+  const lado = (c, v, fig) => `<button class="${c}" data-a="esporte" data-v="${v}"><span class="meia"><span class="fig">${fig}</span><strong>${v}</strong></span></button>`;
+  return `<div class="divide"><h1>Escolha seu esporte</h1>${lado('bike', 'Ciclismo', CICLISTA)}${lado('run', 'Corrida', CORREDOR)}</div>`;
 }
 
 const NAV = [['hoje', 'Hoje', '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300L19 19M19 5l-1.700 1.700M6.700 17.300L5 19"/>'], ['planilha', 'Planilha', '<rect x="3.500" y="5" width="17" height="15.500" rx="4"/><path d="M3.500 10h17M8 2.500V6M16 2.500V6"/>'], ['evolucao', 'Evolução', '<path d="M5 20v-6M12 20V9M19 20V4"/>'], ['ajustes', 'Ajustes', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.800"/><circle cx="8" cy="17" r="2.800"/>']];
@@ -279,13 +321,14 @@ const ACOES = {
   google: () => D.entrarGoogle().catch(erro),
   modo: () => { modoLogin = modoLogin === 'criar' ? 'entrar' : 'criar'; desenhar(); },
   senha: () => { const e = $app.querySelector('[name=e]').value.trim(); if (!e) return avisar('Escreva seu e-mail acima e toque de novo.'); D.novaSenha(e).then(() => avisar('Se houver conta, o link chega no seu e-mail.')).catch(erro); },
-  esporte: (b) => { const v = b.dataset.v, p = G.perfil; if (p.esporte !== v) for (const k of ['tipo', 'meta', 'base', 'ftp', 't5k', 'dor', 'onde', 'aparelho', 'modo']) delete p[k]; p.esporte = v; G.passo = 'tipo'; salvar(); ir('passo'); },
+  esporte: (b) => { const v = b.dataset.v, p = G.perfil; if (p.esporte !== v) for (const k of ['tipo', 'meta', 'prova', 'kmProva', 'prazo', 'base', 'ftp', 't5k', 'dor', 'onde', 'aparelho', 'modo']) delete p[k]; p.esporte = v; G.passo = 'tipo'; salvar(); ir('passo'); },
   op: (b) => {
     const p = G.perfil, s = passos(p).find((x) => x.k === G.passo), v = b.dataset.v;
     if (['saude', 'remedio'].includes(s.k)) delete p.liberado;
-    if (!s.v) { if (s.k === 'tipo' && p.tipo !== v) delete p.meta; p[s.k] = v; return andar(1); }
+    if (!s.v) { if (s.k === 'tipo' && p.tipo !== v) delete p.meta; if (s.k === 'prazo') delete p.prova; p[s.k] = v; return andar(1); }
     const a = p[s.k] || []; p[s.k] = a.includes(v) ? a.filter((x) => x !== v) : SOZINHAS.includes(v) ? [v] : [...a.filter((x) => !SOZINHAS.includes(x)), v]; desenhar();
   },
+  semProva: () => { delete G.perfil.prova; delete G.perfil.kmProva; G.perfil.prazo = PRAZOS[0]; desenhar(); },
   rot: (b) => { G.perfil[b.dataset.k] = Number(b.dataset.v); desenhar(); },
   voltar: () => andar(-1), pular: () => { const s = passos(G.perfil).find((x) => x.k === G.passo); (s.n || []).forEach(([k]) => delete G.perfil[k]); andar(1); },
   seguir: () => { const s = passos(G.perfil).find((x) => x.k === G.passo); if (s.s) G.perfil.consentiuEm = new Date().toISOString(); andar(1); },
@@ -298,7 +341,7 @@ const ACOES = {
   salvarTreino: async () => { if (await salvar()) { avisar('Anotado. Isso entra na sua próxima semana.'); ir('planilha'); } },
   iniciar: (b) => { dia = Number(b.dataset.i); comecar(); }, pausar, fase: proximaFase, encerrar,
   furou: async () => { const r = T.remarcar(G.plano.semana, dia); if (!r) return; G.plano.semana = r.semana; if (await salvar()) { avisar(r.para ? `Pronto. Passei para ${r.para.toLowerCase()}.` : 'Sem problema. Não há outro dia livre, então seguimos sem ele.'); ir('planilha'); } },
-  salvarAjustes: async () => { const p = G.perfil; if (!(valor(p.idade) >= 18 && valor(p.peso) >= 30 && valor(p.altura) >= 120)) return avisar('Confira idade, peso e altura.'); if (await salvar()) avisar('Salvo.'); },
+  salvarAjustes: async () => { const p = G.perfil; if (!(valor(p.idade) >= 18 && valor(p.peso) >= 30 && valor(p.altura) >= 120)) return avisar('Confira idade, peso e altura.'); if (p.prova && !okProva(p.prova) && !(faltaProva() <= 0)) return avisar('Confira a data da prova.'); const m = acertarSemana(); if (await salvar()) { avisar(m ? 'Salvo. Refiz os dias que faltam desta semana por causa da prova.' : 'Salvo.'); if (m) ir('planilha'); } },
   refazer: (b) => { G.passo = b.dataset.p; G.soSaude = true; ir('passo'); }, trocar: () => ir('escolha'),
   reenviar: () => D.reenviar().then(() => avisar('Link enviado.')).catch(erro),
   sair: () => D.sair(),
@@ -309,12 +352,14 @@ $app.addEventListener('submit', (e) => { e.preventDefault(); const f = new FormD
 $app.addEventListener('input', (e) => {
   const d = e.target.dataset, p = G?.perfil;
   if (d.n) { p[d.n] = e.target.value.replace(/[^\d.,]/g, ''); const f = document.getElementById('faixas'); if (f && valor(p.idade) >= 18) f.innerHTML = faixas(); }
+  if (d.d === 'prova') { if (e.target.value) { p.prova = e.target.value; p.prazo = MARCADA; $app.querySelectorAll('.ops [aria-pressed=true]').forEach((b) => b.setAttribute('aria-pressed', 'false')); } else { delete p.prova; delete p.prazo; } }
+  if (d.d === 'prova' || d.n === 'kmProva') document.getElementById('conta-prova').innerHTML = contagem(p);
   if (d.t === 'historia') { p.historia = e.target.value.slice(0, 1000); const c = document.getElementById('conta'); if (c) c.textContent = p.historia.length + ' de 1000 letras'; }
   if (d.t === 'nota') G.plano.semana[dia].nota = e.target.value.slice(0, 200);
   if (d.tr) { const [i, k] = d.tr.split(','); p.treinos[i][k] = e.target.value; const s = document.getElementById('soma'); if (s) s.innerHTML = soma(p); }
   if (tela === 'passo') { const s = passos(p).find((x) => x.k === G.passo), b = $app.querySelector('[data-a=seguir]'); if (b) b.disabled = !completo(p, s); }
 });
-$app.addEventListener('change', (e) => { const k = e.target.dataset.s; if (!k) return; const v = e.target.value; G.perfil[k] = ['dias', 'tempo'].includes(k) ? Number(v) : v; if (k === 'tipo') { G.perfil.meta = passos(G.perfil).find((x) => x.k === 'meta').o[0]; desenhar(); } });
+$app.addEventListener('change', (e) => { const k = e.target.dataset.s; if (!k) return; const v = e.target.value; G.perfil[k] = ['dias', 'tempo'].includes(k) ? Number(v) : v; if (k === 'tipo') { G.perfil.meta = passos(G.perfil).find((x) => x.k === 'meta').o[0]; desenhar(); } if (k === 'meta') desenhar(); });
 
 D.aoMudar(async (u) => {
   conta = u;

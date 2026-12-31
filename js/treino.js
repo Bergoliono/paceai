@@ -63,9 +63,65 @@ export function resumoTreinos(p) {
   return { n: l.length, km, min, media: km / (min / 60), ritmo: (min * 60) / km, semana };
 }
 
+// ---------- data da prova: tudo é contado de trás para frente a partir dela
+export const hojeISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const ehData = (x) => /^20\d\d-\d\d-\d\d$/.test(x || '') && new Date(x + 'T00:00Z').toJSON()?.slice(0, 10) === x;
+export const difDias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+export const maisDias = (a, n) => new Date(Date.parse(a) + n * 864e5).toISOString().slice(0, 10);
+export const provaDe = (p) => (ehData(p.prova) ? p.prova : null);
+const KM = { 'Correr 5 km sem parar': 5, '5 km abaixo de 30 min': 5, '10 km': 10, 'Meia maratona': 21.1, Maratona: 42.2, 'Meu primeiro 100 km': 100, 'Trail de 12 km': 12, 'Trail de 21 km': 21, 'Trail de 50 km': 50 };
+export const kmDaMeta = (p) => KM[p.meta] || 0;
+export const kmProva = (p) => kmDaMeta(p) || num(p.kmProva);
+// Semanas de descanso antes da prova. Estudos: cerca de 2 semanas, cortando de 41 a 60% do volume e mantendo a intensidade
+// (Bosquet 2007; Wang 2023). Prova curta pede menos, prova muito longa pede um pouco mais.
+export function semanasDescanso(p) {
+  const km = kmProva(p);
+  return p.esporte === 'Ciclismo' ? (km >= 80 ? 2 : 1) : km > 25 ? 3 : km > 10 ? 2 : 1;
+}
+const CORTE = { 1: [0.5], 2: [0.45, 0.7], 3: [0.45, 0.65, 0.8] };
+export const FASES = {
+  base: ['Base', 'Construir fôlego, com pouco treino forte.'],
+  sobe: ['Subindo', 'O volume cresce aos poucos.'],
+  forte: ['Mais forte', 'As semanas mais puxadas antes do descanso.'],
+  leve: ['Semana leve', 'Uma pausa planejada para o corpo absorver o treino.'],
+  descanso: ['Descanso antes da prova', 'O volume cai e sobra só um pouco de treino forte, para você largar inteiro.'],
+  prova: ['Semana da prova', 'Agora é chegar descansado. Treino a mais nesta semana só atrapalha.'],
+  volta: ['Recuperação', 'Depois da prova, só movimento leve. Sem treino forte.']
+};
+export function faseDa(p, inicio, primeira = false) {
+  const prova = provaDe(p); if (!prova || !inicio) return null;
+  const t = semanasDescanso(p) * 7, seg = difDias(inicio, prova), dom = seg - 6; // dias até a prova na segunda e no domingo
+  if (seg < 0) return seg >= -(t >= 21 ? 14 : 7) ? 'volta' : null;
+  if (seg <= 6) return 'prova';
+  if (dom <= t - 3) return 'descanso'; // a maior parte da semana já é de descanso
+  const r = Math.floor((dom - t + 2) / 7); // semanas de carga que ainda vêm depois desta
+  return r % 4 === 3 && !primeira ? 'leve' : r < 3 ? 'forte' : r < 10 ? 'sobe' : 'base';
+}
+function corteDoDia(p, fase, falta) {
+  if (fase === 'volta') return 0.5;
+  if (fase === 'leve') return 0.7;
+  const n = semanasDescanso(p);
+  return falta >= 1 && falta <= n * 7 ? CORTE[n][Math.ceil(falta / 7) - 1] : 1;
+}
+// As semanas daqui até a prova, para desenhar o caminho.
+export function caminho(p, inicio, primeira = false) {
+  const prova = provaDe(p), l = []; if (!prova) return l;
+  let v = 1;
+  for (let i = 0, s = inicio; i < 110 && difDias(s, prova) >= 0; i++, s = maisDias(s, 7)) {
+    const fase = faseDa(p, s, primeira && !i), c = [0, 1, 2, 3, 4, 5, 6].map((d) => corteDoDia(p, fase, difDias(maisDias(s, d), prova))).reduce((a, b) => a + b, 0) / 7;
+    l.push({ inicio: s, fase, tam: v * (fase === 'prova' ? 0.35 : c) }); if (!['leve', 'descanso', 'prova'].includes(fase)) v *= 1.04;
+  }
+  return l;
+}
+// O maior treino que cabe na rotina basta para a prova?
+export function longoCurto(p) {
+  const pede = { 'Meia maratona': 90, Maratona: 150, 'Meu primeiro 100 km': 180, 'Trail de 12 km': 75, 'Trail de 21 km': 120, 'Trail de 50 km': 210 }[p.meta], cabe = limites(p).longo;
+  return pede && cabe < pede ? { pede, cabe } : null;
+}
+
 const SEMANAS = { 'Correr 5 km sem parar': [10, 8, 4, 4], '5 km abaixo de 30 min': [16, 10, 8, 6], '10 km': [14, 10, 8, 6], 'Meia maratona': [24, 16, 12, 10], Maratona: [40, 26, 18, 16], 'Meu primeiro 100 km': [20, 12, 8, 6], 'Trail de 12 km': [16, 12, 8, 6], 'Trail de 21 km': [26, 18, 12, 10], 'Trail de 50 km': [52, 36, 24, 18] };
-export function prazoCurto(p) {
-  const tem_ = { 'Em 2 meses': 8, 'Em 3 a 4 meses': 14, 'Em 6 meses ou mais': 26 }[p.prazo];
+export function prazoCurto(p, hoje = hojeISO()) {
+  const tem_ = provaDe(p) ? Math.max(1, Math.floor(difDias(hoje, p.prova) / 7)) : { 'Em 2 meses': 8, 'Em 3 a 4 meses': 14, 'Em 6 meses ou mais': 26 }[p.prazo];
   const pede = (SEMANAS[p.meta] || [])[nivel(p)];
   return tem_ && pede && pede > tem_ ? { tem: tem_, pede } : null;
 }
@@ -99,6 +155,7 @@ function sessao(tipo, min, p) {
     f.push({ nome: 'Caminhada', min: 5, zona: 1 });
     return { nome: 'Caminhada com trote', fases: f, porque: 'Alternar caminhada e trote deixa tendão e joelho se acostumarem com o impacto.' };
   }
+  if (tipo === 'ativa') return { nome: 'Ativação curta', fases: [{ nome: 'Aquecimento', min: 10, zona: 2 }, ...[1, 2, 3].flatMap((i) => [{ nome: `Tiro ${i} de 3`, min: 2, zona: 4 }, { nome: 'Respira', min: 2, zona: 1 }]), { nome: 'Volta à calma', min: Math.max(5, min - 22), zona: 1 }], porque: 'Um pouco de treino forte mantém o corpo acordado para a prova, sem cansar.' };
   const aq = Math.min(12, r5(min * 0.2)), meio = min - aq * 2;
   const entre = (n, forte, leve, z) => { const f = []; for (let i = 0; i < n; i++) f.push({ nome: `Tiro ${i + 1} de ${n}`, min: forte, zona: z }, { nome: 'Respira', min: leve, zona: 1 }); return f; };
   const monta = (f) => { const sobra = Math.max(5, min - aq - f.reduce((a, x) => a + x.min, 0)), solto = sobra > aq + 9; return [{ nome: 'Aquecimento', min: aq, zona: 2 }, ...f, ...(solto ? [{ nome: 'Ritmo de conversa', min: sobra - aq, zona: 2 }] : []), { nome: 'Volta à calma', min: solto ? aq : sobra, zona: 1 }]; };
@@ -113,8 +170,23 @@ export const minutos = (s) => (s.fases || []).reduce((a, f) => a + f.min, 0);
 export const totalSemana = (semana) => semana.reduce((a, s) => a + minutos(s), 0);
 export const ehDuro = (s) => (s.fases || []).some((f) => f.zona >= 4);
 
-export function semanaBase(p, volume = volumeInicial(p)) {
+export function semanaBase(p, volume = volumeInicial(p), { inicio, desde = 0, primeira = false } = {}) {
+  const fase = faseDa(p, inicio, primeira);
   const l = limites(p), dias = QUAIS[l.dias], pesos = dias.map((d) => (d === 5 ? 1.5 : d === 6 || d === 0 ? 0.75 : 1)), soma = pesos.reduce((a, b) => a + b, 0);
+  if (fase) return DIAS.map((dia, d) => {
+    const falta = difDias(maisDias(inicio, d), p.prova), i = dias.indexOf(d), n = nivel(p), descansa = (porque) => ({ dia, nome: 'Descanso', fases: [], porque });
+    if (falta === 0) return { dia, nome: 'Dia da prova', prova: true, fases: [], porque: 'Você já fez o trabalho. Hoje é só aproveitar.' };
+    if (d < desde) return descansa('Este dia já passou.');
+    if (fase === 'prova' && falta < 0) return descansa('Prova feita. Descanse, coma bem e durma.');
+    if (falta < 0 && falta >= -2) return descansa('Sua prova foi há pouco. O corpo ainda está se recuperando.');
+    if (falta === 2) return descansa('A dois dias da prova, descansar vale mais do que treinar.');
+    if (falta === 1) return n >= 2 && desde <= d ? { dia, ...sessao('solto', p.esporte === 'Ciclismo' ? 25 : 15, p), nome: 'Soltar as pernas', porque: 'Bem leve, só para chegar solto amanhã. Se preferir, descanse.' } : descansa('Amanhã é a prova. Separe roupa e comida, e durma cedo.');
+    if (i < 0) return descansa('Descansar também é treino: é aqui que o corpo melhora.');
+    const longo = d === 5 && falta > 7, c = corteDoDia(p, fase, falta), min = Math.max(20, r5(lim((volume * pesos[i]) / soma, 20, longo ? l.longo : l.tempo) * c));
+    const duros = ['volta', 'leve'].includes(fase) ? 0 : fase === 'base' ? Math.min(1, l.duros) : l.duros, perto = falta > 0 && falta <= 7;
+    const tipo = longo ? 'longo' : duros >= 1 && d === 1 && (perto ? falta >= 4 : min >= 35) ? (perto ? 'ativa' : 'limiar') : duros >= 2 && d === 3 && (perto ? falta >= 4 : min >= 35) ? (perto ? 'ativa' : 'tiros') : perto || d === 6 || d === 0 || fase === 'volta' ? 'solto' : 'leve';
+    return { dia, ...sessao(tipo, tipo === 'ativa' ? Math.max(30, min) : min, p) };
+  });
   return DIAS.map((dia, d) => {
     const i = dias.indexOf(d);
     if (i < 0) return { dia, nome: 'Descanso', fases: [], porque: 'Descansar também é treino: é aqui que o corpo melhora.' };
@@ -126,8 +198,13 @@ export function semanaBase(p, volume = volumeInicial(p)) {
 }
 
 // Confere a planilha que veio da IA. Fora dos limites, não passa.
-export function valida(semana, p, base) {
-  const l = limites(p), erros = [];
+// Perto da prova, na semana leve e depois dela, ninguém pode aumentar nada. Os 3 dias antes da prova são fixos.
+export function travaProva(semana, base, p, inicio) {
+  if (!faseDa(p, inicio)) return semana;
+  return semana.map((s, d) => { const f = difDias(maisDias(inicio, d), p.prova); return f <= 3 && f >= -2 ? base[d] : s; });
+}
+export function valida(semana, p, base, inicio) {
+  const l = limites(p), erros = [], fase = faseDa(p, inicio);
   if (!Array.isArray(semana) || semana.length !== 7) return ['A semana precisa ter 7 dias'];
   semana.forEach((s, i) => {
     if (s.dia !== DIAS[i]) erros.push('Dia fora de ordem');
@@ -139,6 +216,7 @@ export function valida(semana, p, base) {
   });
   if (semana.filter((s) => s.fases.length).length > l.dias) erros.push('Dias demais');
   if (semana.filter(ehDuro).length > l.duros) erros.push('Treinos fortes demais');
+  if (['leve', 'descanso', 'prova', 'volta'].includes(fase) && (totalSemana(semana) > totalSemana(base) || semana.filter(ehDuro).length > base.filter(ehDuro).length)) erros.push('Carga demais para esta fase');
   if (totalSemana(semana) > totalSemana(base) * 1.1 + 5) erros.push('Volume acima do limite');
   return erros;
 }
@@ -160,7 +238,9 @@ export function proximoVolume(plano) {
 export function remarcar(semana, i) {
   const s = semana.map((x) => ({ ...x })), t = s[i];
   if (!t.fases.length || t.como) return null;
+  const prova = s.findIndex((x) => x.prova);
   for (let j = i + 1; j < 7; j++) {
+    if (prova >= 0 && j >= prova - 2) break; // não empurra treino para cima da prova
     if (s[j].fases.length) continue;
     if (ehDuro(t) && ((s[j - 1] && j - 1 !== i && ehDuro(s[j - 1])) || (s[j + 1] && ehDuro(s[j + 1])))) continue;
     const a = s[j]; s[j] = { ...t, dia: s[j].dia }; s[i] = { ...a, dia: t.dia };
@@ -196,4 +276,9 @@ export function evolucao(planos) {
   const semanas = planos.map((p) => ({ n: p.n, inicio: p.inicio, plano: totalSemana(p.semana), feito: p.semana.reduce((a, s) => a + feitoMin(s), 0) }));
   const treinos = planos.flatMap((p) => p.semana.map((s, i) => ({ ...s, i, inicio: p.inicio }))).filter((s) => feitoMin(s) > 0);
   return { semanas, treinos, km: treinos.reduce((a, s) => a + (s.feito?.km || 0), 0), min: treinos.reduce((a, s) => a + feitoMin(s), 0), fortes: treinos.filter(ehDuro).length };
+}
+// Texto da semana quando a IA não participa.
+export function resumoFase(fase, anterior) {
+  const f = fase ? `${FASES[fase][0]}. ${FASES[fase][1]}` : '', calma = ['leve', 'descanso', 'prova', 'volta'].includes(fase);
+  return [f, calma && !/dor/.test(anterior?.motivo || '') ? '' : anterior?.motivo].filter(Boolean).join(' ');
 }
