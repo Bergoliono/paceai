@@ -24,6 +24,16 @@ test('ex-atleta com tempo de sobra: base de verdade, 6 dias, horas leves, depois
   assert.ok(T.prazoCurto(p, '2026-12-31'));
   const v = T.previsao(p, { n: 1, inicio: '2027-01-04', ref: T.volumeInicial(p), semana: T.semanaBase(p, undefined, { inicio: '2027-01-04', primeira: true }) }); assert.deepEqual(v.map((x) => x.total), l.map((x) => x.total));
 });
+test('subida cresce até o simulado e cai antes da prova', () => {
+  const q = { ...p, subidaProva: '2400' }; let ref = T.volumeInicial(q); const v = T.previsao(q, { n: 1, inicio: '2027-01-04', ref, semana: T.semanaBase(q, ref, { inicio: '2027-01-04', primeira: true }) }), s = v.map((x) => x.sobe);
+  if (process.env.VER) console.log(s.join(' '));
+  assert.equal(s[0], 0); assert.equal(s[1], 0); for (let i = 3; i < 10; i++) assert.ok(s[i] >= s[i - 1]); assert.ok(s[9] >= 1800 && s[10] < s[9] && s[11] < s[10] && s[12] === 0, s.join());
+  const sem = (n) => T.semanaBase({ ...q, semanaPlano: n }, 780, { inicio: T.maisDias('2027-01-04', (n - 1) * 7) });
+  assert.equal(sem(10)[5].nome, 'Simulado da prova'); assert.equal(sem(6)[3].nome, 'Força na subida'); assert.ok(!sem(5).some((x) => /subida/i.test(x.nome)));
+  if (process.env.VER) for (const n of [6, 7, 9, 10, 11]) console.log(n, sem(n).map((x) => x.nome + ' ' + T.minutos(x)).join(' | '));
+  for (let n = 1; n < 14; n++) { const x = sem(n), i = T.maisDias('2027-01-04', (n - 1) * 7); assert.deepEqual(T.valida(x, { ...q, semanaPlano: n }, x, i), []); assert.ok(x.every((d) => d.fases.every((f) => f.min > 0))); }
+  assert.equal(T.semanaBase({ ...q, esporte: 'Corrida' }, 200, { inicio: '2027-02-01' }).some((x) => x.sobe), false);
+});
 test('quem só fez provas, tem dor ou cuidado médico não recebe a carga de ex-atleta', () => {
   for (const x of [{ antes: ['Já fiz provas'] }, { dor: ['Joelho'] }, { saude: ['Pressão alta'], liberado: true }, { base: 'Até 1 hora' }, { idade: 66 }]) assert.ok(T.totalSemana(T.semanaBase({ ...p, prova: undefined, ...x })) <= 330, JSON.stringify(x));
 });

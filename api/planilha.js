@@ -3,7 +3,7 @@ import * as T from '../js/treino.js';
 import { metodoPara } from './metodo.js';
 
 const PROJETO = 'pace-ai-coach', MODELO = 'claude-sonnet-5-6';
-const LIMITE = Number(process.env.LIMITE_PLANILHAS || 10);
+const LIMITE = Number(process.env.LIMITE_PLANILHAS || 20);
 const chaves = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
 
 async function quem(req) {
@@ -34,6 +34,7 @@ export function limpar(p = {}) {
   for (const k of ['esporte', 'tipo', 'motivo', 'meta', 'prazo', 'hoje', 'base', 'modo', 'semanaNormal', 'volta', 'pausa', 'marcaQuando']) o[k] = texto(p[k]);
   if (T.ehData(p.prova)) o.prova = p.prova;
   for (const k of ['idade', 'peso', 'altura', 'fcrep', 'fcmax', 'ftp', 't5k', 'dias', 'tempo', 'longo', 'kmProva', 'semanaPlano', 'semanaZero']) { const n = Number(String(p[k] ?? '').replace(',', '.')); if (Number.isFinite(n) && n > 0 && n < 1000) o[k] = n; }
+  const sp = Number(String(p.subidaProva ?? '').replace('.', '')); if (sp >= 100 && sp <= 12000) o.subidaProva = sp;
   for (const k of ['antes', 'saude', 'remedio', 'dor', 'onde', 'aparelho']) o[k] = lista(p[k]);
   o.treinos = (Array.isArray(p.treinos) ? p.treinos.slice(0, 5) : []).map((t) => ({ data: texto(t?.data, 10), km: num(t?.km), min: num(t?.min) }));
   o.historia = texto(p.historia, 1000);
@@ -61,6 +62,7 @@ Regras que não podem ser quebradas:
 - Se vier "exAtleta", a semana base é uma base clássica de ciclista: muitas horas leves, 6 dias, um descanso. Mantenha o número de dias e o total de minutos da semana base (no mínimo 95%). Fale de igual para igual, sem tratar como iniciante.
 - Use a história da pessoa. Quem já foi atleta recupera o fôlego antes de tendões e articulações: não confunda passado com condição atual.
 - "marcaQuando" diz de quando é o ftp ou o tempo de 5 km. Se não for dos últimos 2 meses, trate como passado: não cite como capacidade atual nem como alvo.
+- "sobe" na semana base são os metros de subida planejados para aquele treino. Fale do terreno de acordo, sem mudar o número. Mantenha os treinos "Pedal longo com subida", "Força na subida" e "Simulado da prova" no mesmo dia, com as mesmas repetições.
 - Repetições viram fases separadas (Tiro 1 de 4, Respira, Tiro 2 de 4...).
 - Não dê diagnóstico, não fale de remédio e não prometa resultado.
 Como escrever: português do Brasil simples, sem sigla e sem jargão, frases curtas. Nome do treino com até 28 letras. "porque" com uma ou duas frases, ligado à meta da pessoa. "resumo" com duas a quatro frases, falando com a pessoa, dizendo o que você levou em conta da história dela e o foco da semana.
@@ -101,7 +103,7 @@ export default async function handler(req, res) {
     if (barrado) return segura(barrado);
 
     const { liberado, treinos, ...atleta } = p, falta = inicio && p.prova ? T.difDias(inicio, p.prova) : null;
-    const pedido = { exAtleta: T.exAtleta(p) || undefined, voltaDeParada: volta && { ...volta, orientacao: T.textoVolta(volta) }, maiorSessaoMin: T.tetoCorrida(p, maior) || undefined, atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: { ...T.limites(p), minimoPorTreino: T.minSessao(p) }, disponivel: { dias: p.dias, minutosPorDia: p.tempo, minutosTreinoLongo: p.longo }, prazoCurto: T.prazoCurto(p), prova: fase && { data: p.prova, km: T.kmProva(p) || undefined, diasDepoisDaSegunda: falta, semanasAteLa: Math.max(0, Math.floor(falta / 7)), fase: T.FASES[fase].join(': ') }, semanaAnterior: anterior, semanaBase: base };
+    const pedido = { exAtleta: T.exAtleta(p) || undefined, voltaDeParada: volta && { ...volta, orientacao: T.textoVolta(volta) }, maiorSessaoMin: T.tetoCorrida(p, maior) || undefined, atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: { ...T.limites(p), minimoPorTreino: T.minSessao(p) }, disponivel: { dias: p.dias, minutosPorDia: p.tempo, minutosTreinoLongo: p.longo }, prazoCurto: T.prazoCurto(p), prova: fase && { data: p.prova, km: T.kmProva(p) || undefined, metrosDeSubida: p.subidaProva, diasDepoisDaSegunda: falta, semanasAteLa: Math.max(0, Math.floor(falta / 7)), fase: T.FASES[fase].join(': ') }, semanaAnterior: anterior, semanaBase: base };
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', signal: AbortSignal.timeout(100000),
       headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
@@ -111,7 +113,7 @@ export default async function handler(req, res) {
     if (!r.ok || d.stop_reason !== 'end_turn') { console.error('IA', r.status, d.error?.type, d.stop_reason); return segura('ia'); }
     console.log('uso', d.usage?.input_tokens, d.usage?.output_tokens);
     const o = JSON.parse(d.content.filter((b) => b.type === 'text').at(-1).text);
-    if (o.semana?.length === 7) o.semana = T.travaProva(o.semana, base, p, inicio).map((s, i) => (i < desde ? base[i] : s));
+    if (o.semana?.length === 7) o.semana = T.travaProva(o.semana, base, p, inicio).map((s, i) => (i < desde ? base[i] : base[i].sobe && s.fases.length ? { ...s, sobe: base[i].sobe } : s));
     const erros = T.valida(o.semana, p, base, inicio, maior);
     if (erros.length) { console.warn('recusada', erros.join('; ')); return segura('conferencia'); }
     return res.status(200).json({ ia: true, semana: o.semana, resumo: texto(o.resumo, 900), ...comum });
