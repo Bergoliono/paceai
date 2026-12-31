@@ -24,8 +24,9 @@ export const confirmado = async () => { await auth.currentUser.reload(); await a
 export const novaSenha = (e) => sendPasswordResetEmail(auth, e);
 export const sair = () => signOut(auth);
 export const chave = () => auth.currentUser.getIdToken();
-export const ler = async () => (await getDoc(meu())).data()?.girun || null;
-export const gravar = (girun) => setDoc(meu(), { girun, atualizadoEm: new Date().toISOString() }, { mergeFields: ['girun', 'atualizadoEm'] });
+// 'girun' é o nome antigo do campo: quem já tinha salvo não perde nada.
+export const ler = async () => { const d = (await getDoc(meu())).data(); return d?.app || d?.girun || null; };
+export const gravar = (app) => setDoc(meu(), { app, atualizadoEm: new Date().toISOString() }, { mergeFields: ['app', 'atualizadoEm'] });
 export async function apagarTudo() {
   // O Firebase só deixa apagar a conta logo depois de entrar. Confere antes de apagar os dados.
   if (Date.now() - Date.parse(auth.currentUser.metadata.lastSignInTime) > 4 * 60e3) throw { code: 'auth/requires-recent-login' };

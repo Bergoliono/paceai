@@ -1,4 +1,4 @@
-# GIRUN
+# Técnico de treino (nome a definir em `js/marca.js`)
 Técnico de ciclismo e corrida com IA. Site estático + uma função na Vercel.
 
 - `js/treino.js`: regras do treino (limites, faixas, semana base, conferência). Usado pelo app e pelo servidor.

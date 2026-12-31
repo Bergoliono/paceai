@@ -25,6 +25,7 @@ async function contar({ uid, token }) {
 }
 
 const num = (x) => { const n = Number(String(x ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 && n < 2000 ? n : 0; };
+const num2 = (x) => { const n = Number(x); return Number.isFinite(n) && n > 0 && n < 100000 ? n : 0; };
 const texto = (x, n = 80) => String(x ?? '').slice(0, n), lista = (l, n = 8) => (Array.isArray(l) ? l.slice(0, n).map((x) => texto(x)) : []);
 export function limpar(p = {}) {
   const o = {};
@@ -69,11 +70,11 @@ export default async function handler(req, res) {
     let volume = T.volumeInicial(p), anterior = null;
     const a = req.body?.anterior;
     if (Array.isArray(a?.semana) && a.semana.length === 7) {
-      const semana = a.semana.map((s, i) => ({ dia: T.DIAS[i], nome: texto(s?.nome, 40), como: ['facil', 'ok', 'pesado', 'nao'].includes(s?.como) ? s.como : null, dor: s?.dor === true, nota: texto(s?.nota, 200), fases: (Array.isArray(s?.fases) ? s.fases.slice(0, 40) : []).map((f) => ({ nome: texto(f?.nome, 40), min: Math.min(300, Math.max(0, Number(f?.min) || 0)), zona: Number(f?.zona) || 1 })) }));
+      const semana = a.semana.map((s, i) => ({ dia: T.DIAS[i], nome: texto(s?.nome, 40), como: ['facil', 'ok', 'pesado', 'nao'].includes(s?.como) ? s.como : null, dor: s?.dor === true, nota: texto(s?.nota, 200), feito: s?.feito ? { seg: Math.min(43200, num2(s.feito.seg)), km: num2(s.feito.km) } : null, fases: (Array.isArray(s?.fases) ? s.fases.slice(0, 40) : []).map((f) => ({ nome: texto(f?.nome, 40), min: Math.min(300, Math.max(0, Number(f?.min) || 0)), zona: Number(f?.zona) || 1 })) }));
       const l = T.limites(p), px = T.proximoVolume({ semana });
       volume = Math.min(px.volume, l.dias * l.tempo * 1.15);
       if (semana.some((s) => s.dor)) p.dor = [...p.dor.filter((x) => x !== 'Nenhuma'), 'Dor na última semana'];
-      anterior = { motivo: px.motivo, treinos: semana.filter((s) => s.fases.length).map((s) => ({ dia: s.dia, nome: s.nome, minutos: T.minutos(s), como: s.como || 'não respondeu', dor: s.dor, nota: s.nota })) };
+      anterior = { motivo: px.motivo, treinos: semana.filter((s) => s.fases.length).map((s) => ({ dia: s.dia, nome: s.nome, minutos: T.minutos(s), minutosFeitos: T.feitoMin(s), km: s.feito?.km || undefined, como: s.como || 'não respondeu', dor: s.dor, nota: s.nota })) };
     }
     const base = T.semanaBase(p, volume), segura = (aviso) => res.status(200).json({ ia: false, aviso, semana: base, resumo: anterior?.motivo || '' });
 

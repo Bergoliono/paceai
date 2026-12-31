@@ -1,5 +1,6 @@
 import * as D from './dados.js';
 import * as T from './treino.js';
+import { NOME } from './marca.js';
 
 const $app = document.getElementById('app'), $aviso = document.getElementById('aviso');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -83,7 +84,7 @@ function telaResultado() {
   if (m === 'esforco' && !p.modo.startsWith('Tempo')) b.push(['', 'Planilha por tempo e sensação', p.modo.startsWith('Bat') ? 'Você pediu por batimentos, mas seu remédio segura a frequência.' : p.esporte === 'Ciclismo' ? 'Para usar potência preciso do seu FTP. Quando souber, coloque em Ajustes.' : 'Para usar ritmo preciso do seu tempo nos 5 km. Quando souber, coloque em Ajustes.']);
   if (dor.length) b.push(['', 'Cuidado com: ' + dor.join(', ').toLowerCase(), 'A carga sobe devagar. Dor que piora ou não passa precisa de um profissional.']);
   return `<div class="topo"><button class="volta" data-a="voltarfim" aria-label="Voltar"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button></div><h1>Foi isto que entendi</h1>${b.map(([c, h, x]) => `<div class="card ${c}"><h2>${esc(h)}</h2><p class="peq">${esc(x)}</p></div>`).join('')}
-<div class="fim"><p class="mut peq" style="text-align:center">O GIRUN orienta treinos e não substitui médico nem profissional de Educação Física.</p>${(t.grave || t.cuidado) && !p.liberado ? '<button class="btn claro" data-a="liberado">Já tenho liberação médica</button>' : ''}${t.bloqueado ? '' : `<button class="btn" data-a="montar" ${ocupado ? 'disabled' : ''}>${ocupado ? 'Montando, leva até 1 minuto...' : 'Montar minha planilha'}</button>`}</div>`;
+<div class="fim"><p class="mut peq" style="text-align:center">Este app orienta treinos e não substitui médico nem profissional de Educação Física.</p>${(t.grave || t.cuidado) && !p.liberado ? '<button class="btn claro" data-a="liberado">Já tenho liberação médica</button>' : ''}${t.bloqueado ? '' : `<button class="btn" data-a="montar" ${ocupado ? 'disabled' : ''}>${ocupado ? 'Montando, leva até 1 minuto...' : 'Montar minha planilha'}</button>`}</div>`;
 }
 
 // ---------- datas e planilha
@@ -127,7 +128,7 @@ function telaHoje() {
   const s = pl.semana[i], feitos = pl.semana.filter((x) => x.como && x.como !== 'nao').length, tot = pl.semana.filter((x) => x.fases.length).length;
   return `<h1>${esc(s.fases.length ? s.nome : 'Hoje é descanso')}</h1><p class="mut">${s.dia}, ${dm(new Date())}</p>${s.fases.length ? cartao(s, i) : `<div class="card"><p>${esc(s.porque)}</p></div>`}<div class="card"><h2>${feitos} de ${tot} treinos feitos</h2><div class="barra" style="margin-top:12px;height:10px;border-radius:5px"><i style="width:${tot ? feitos / tot * 100 : 0}%;background:#12a594"></i></div></div>`;
 }
-const cartao = (s, i) => `<div class="card">${grafico(s)}${legenda(s)}</div><button class="btn" data-a="abrir" data-i="${i}">${s.como ? 'Ver treino' : 'Ver treino completo'}</button><div class="card"><h2>Por que este treino</h2><p class="mut">${esc(s.porque)}</p></div>`;
+const cartao = (s, i) => `<div class="card">${grafico(s)}${legenda(s)}</div>${s.como ? '' : `<button class="btn" data-a="iniciar" data-i="${i}">${PLAY}Iniciar treino</button>`}<button class="btn claro" data-a="abrir" data-i="${i}">Ver passo a passo</button><div class="card"><h2>Por que este treino</h2><p class="mut">${esc(s.porque)}</p></div>`;
 
 function proxima() {
   const t = G.plano.semana.filter((s) => s.fases.length), r = t.filter((s) => s.como).length, pode = r * 2 >= t.length || idxHoje() > 6;
@@ -140,14 +141,88 @@ ${pl.resumo ? `<div class="card"><h2>${pl.ia ? 'Seu técnico diz' : 'O que mudou
 <div class="card" style="padding:8px 14px">${pl.semana.map((s, i) => `<button class="dia ${i === h ? 'hoje' : s.como && s.como !== 'nao' ? 'feito' : ''}" data-a="abrir" data-i="${i}" ${s.fases.length ? '' : 'disabled'}><span class="bola">${s.dia[0]}</span><span><strong>${esc(s.nome)}</strong><small>${s.como ? COMO[s.como] : s.dia}</small></span>${s.fases.length ? `<svg aria-hidden="true" width="58" height="26">${perfil(s.fases, 58, 26, s.fases.length > 12 ? .5 : 1.5, 2.5)}</svg><b>${T.minutos(s)} min</b>` : '<span></span><span></span>'}</button>`).join('')}</div>${proxima()}`;
 }
 function telaTreino() {
-  const s = G.plano.semana[dia], j = []; // junta repetições iguais seguidas só na leitura
-  s.fases.forEach((f) => j.push(f));
+  const s = G.plano.semana[dia], j = s.fases;
   return `<div class="topo"><button class="volta" data-a="ir" data-t="planilha" aria-label="Voltar"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button></div><h1>${esc(s.nome)}</h1><p class="mut">${s.dia}, ${T.minutos(s)} minutos</p>
 <div class="card">${grafico(s, 150)}</div><div class="card">${j.map((f) => `<div class="faixa"><i style="background:${COR[f.zona]}"></i><span><strong style="font-weight:600">${esc(f.nome)}</strong><br><span class="mut peq">${esc(T.alvo(f.zona, G.perfil))}</span></span><b>${f.min} min</b></div>`).join('')}</div>
+${s.feito ? `<div class="card"><h2>O que você fez</h2><p class="mut">${feitoTxt(s)}</p></div>` : s.como ? '' : `<button class="btn" data-a="iniciar" data-i="${dia}">${PLAY}Iniciar treino</button>`}
 <h2 style="margin-top:8px">Como foi?</h2><div class="quad dois">${Object.entries(COMO).map(([k, n]) => `<button data-a="como" data-v="${k}" aria-pressed="${s.como === k}">${n}</button>`).join('')}</div>
 ${s.como && s.como !== 'nao' ? `<div class="ops"><button data-a="dor" aria-pressed="${!!s.dor}">Senti dor neste treino</button></div><textarea class="texto" maxlength="200" data-t="nota" placeholder="Quer contar algo? Sono, calor, falta de tempo...">${esc(s.nota)}</textarea>` : ''}
 ${s.dor ? '<div class="card alerta peq">Dor forte, que piora ou não passa: pare e procure um profissional. Dor no peito, desmaio ou falta de ar: ligue 192.</div>' : ''}
 <div class="fim">${s.como ? '<button class="btn" data-a="salvarTreino">Salvar</button>' : '<button class="btn claro" data-a="furou">Não vou conseguir neste dia</button>'}</div>`;
+}
+
+// ---------- gravação
+const PLAY = '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.500.860l12-7.500a1 1 0 0 0 0-1.720l-12-7.500A1 1 0 0 0 7 4.500z"/></svg>';
+const v1 = (x, c = 1) => x.toFixed(c).replace('.', ',');
+const hms = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600); return h ? h + ':' + T.mmss(s % 3600).padStart(5, '0') : T.mmss(s); };
+const feitoTxt = (s) => `${hms(s.feito.seg)} de treino${s.feito.km ? `, ${v1(s.feito.km, 2)} km` : ''}${s.feito.km > .2 ? (G.perfil.esporte === 'Ciclismo' ? `, média de ${v1(s.feito.km / (s.feito.seg / 3600))} km/h` : `, média de ${T.mmss(s.feito.seg / s.feito.km)} por km`) : ''}.`;
+let R = null, relogio, gps, trava, som, confirmaFim = false;
+const CHAVE = 'gravacao';
+const guarda = () => { try { R ? localStorage.setItem(CHAVE, JSON.stringify({ ...R, uid: conta.email })) : localStorage.removeItem(CHAVE); } catch {} };
+const corrido = () => (R.pausado || Date.now()) - R.inicio - R.parado; // ms, pelo relógio: não atrasa com a tela apagada
+async function acordado() { try { trava = await navigator.wakeLock?.request('screen'); } catch {} }
+function bip(n) { try { navigator.vibrate?.(n > 1 ? [300, 120, 300] : 200); for (let i = 0; i < n; i++) { const o = som.createOscillator(), g = som.createGain(), t = som.currentTime + i * .25; o.frequency.value = 880; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .2); o.connect(g).connect(som.destination); o.start(t); o.stop(t + .2); } } catch {} }
+function ligar() {
+  try { som ||= new AudioContext(); som.resume(); } catch {}
+  acordado(); clearInterval(relogio); relogio = setInterval(tique, 500);
+  const casa = (G.perfil.onde || []).every((x) => ['Rolo em casa', 'Esteira'].includes(x)) && (G.perfil.onde || []).length;
+  if (casa) R.sinal = 'Treino em casa, sem GPS';
+  else if (!navigator.geolocation) R.sinal = 'Este aparelho não tem GPS';
+  else gps = navigator.geolocation.watchPosition((p) => { if (!R || R.pausado) return; R.g = T.pontoGPS(R.g, { lat: p.coords.latitude, lon: p.coords.longitude, erro: p.coords.accuracy, t: p.timestamp }, G.perfil.esporte); R.sinal = p.coords.accuracy > 35 ? 'Sinal de GPS fraco' : ''; }, (e) => { if (R) R.sinal = e.code === 1 ? 'Sem permissão de localização. Só o tempo será contado' : 'Procurando GPS'; }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+}
+function parar() { clearInterval(relogio); if (gps != null) navigator.geolocation?.clearWatch(gps); gps = null; trava?.release?.().catch(() => {}); trava = null; }
+function comecar() { R = { dia, plano: G.plano.inicio, inicio: Date.now(), parado: 0, pausado: 0, pulo: 0, fase: 0, g: { m: 0, ms: 0 }, sinal: 'Procurando GPS' }; confirmaFim = false; guarda(); ligar(); ir('gravar'); }
+function retomar() {
+  let r; try { r = JSON.parse(localStorage.getItem(CHAVE)); } catch {}
+  if (!r || r.uid !== conta.email || r.plano !== G.plano.inicio || Date.now() - r.inicio > 12 * 36e5) { R = null; guarda(); return false; }
+  R = { ...r, g: { ...r.g, ult: null } }; if (!R.pausado) R.pausado = Date.now(); dia = R.dia; ligar(); ir('gravar'); avisar('Seu treino estava aberto. Toque em continuar.'); return true;
+}
+function pausar() { if (R.pausado) { R.parado += Date.now() - R.pausado; R.pausado = 0; acordado(); som?.resume(); } else R.pausado = Date.now(); R.g = { ...R.g, ult: null, ms: 0 }; confirmaFim = false; guarda(); desenhar(); }
+function proximaFase() { const f = T.faseEm(G.plano.semana[dia].fases, corrido() / 1000 + R.pulo); R.pulo += f.falta; tique(); }
+async function encerrar() {
+  if (!confirmaFim) { confirmaFim = true; return desenhar(); }
+  const seg = Math.round(corrido() / 1000), km = Math.round(R.g.m / 10) / 100, s = G.plano.semana[dia];
+  parar(); R = null; confirmaFim = false; guarda();
+  if (seg < 60) { avisar('Menos de 1 minuto. Não guardei.'); return ir('treino'); }
+  s.feito = { seg, km }; s.como ||= 'ok'; await salvar(); ir('treino'); avisar('Treino guardado. Como foi?');
+}
+let nGuarda = 0;
+function tique() {
+  if (!R || tela !== 'gravar') return;
+  const f = T.faseEm(G.plano.semana[dia].fases, corrido() / 1000 + R.pulo);
+  if (f.i !== R.fase) { const fs = G.plano.semana[dia].fases; R.fase = f.i; bip(!fs[f.i] || fs[f.i].zona >= 4 ? 2 : 1); guarda(); return desenhar(); }
+  if (++nGuarda % 10 === 0) guarda();
+  pintar(f);
+}
+const ANEL = 2 * Math.PI * 139;
+function pintar(f) {
+  const $ = (i) => document.getElementById(i), seg = corrido() / 1000, livre = f.i >= G.plano.semana[dia].fases.length; if (!$('resta')) return;
+  $('resta').textContent = livre ? hms(seg) : T.mmss(Math.ceil(f.falta)); $('anel').style.strokeDasharray = `${livre ? ANEL : ANEL * f.falta / f.dura} 900`;
+  $('total').textContent = hms(seg); $('km').textContent = v1(R.g.m / 1000, 2);
+  $('vel').textContent = G.perfil.esporte === 'Ciclismo' ? v1(R.g.ms * 3.6) : R.g.ms > .8 ? T.mmss(1000 / R.g.ms) : '--'; $('sinal').textContent = R.sinal || 'GPS ligado';
+}
+const CLARO = { 1: '#6db8f5', 2: '#6f9bff', 3: '#35c7b5', 4: '#ff9f2e', 5: '#ff6b62' };
+function telaGravar() {
+  const s = G.plano.semana[dia], f = T.faseEm(s.fases, corrido() / 1000 + R.pulo), a = s.fases[f.i], p = s.fases[f.i + 1], cor = R.pausado ? '#8a91a0' : a ? CLARO[a.zona] : '#35c7b5', tot = T.minutos(s);
+  const bola = (n, ac, d, g) => `<div><button class="bola ${g ? 'g' : ''}" data-a="${ac}" aria-label="${n}"><svg aria-hidden="true" width="${g ? 36 : 25}" height="${g ? 36 : 25}" viewBox="0 0 24 24" fill="currentColor">${d}</svg></button>${n}</div>`;
+  return `<div class="topo" style="align-items:center"><h1 style="font-size:28px">${esc(R.pausado ? 'Pausado' : a ? a.nome : 'Treino completo')}</h1>${a ? `<span class="selo" style="background:${cor}">${NZ[a.zona - 1]}</span>` : ''}</div>
+<div class="anel"><svg viewBox="0 0 304 304" fill="none" aria-hidden="true"><circle cx="152" cy="152" r="139" stroke="#232833" stroke-width="22"/><circle id="anel" cx="152" cy="152" r="139" stroke="${cor}" stroke-width="22" stroke-linecap="round" transform="rotate(-90 152 152)"/></svg><div><b id="resta"></b><span>${esc(p ? `depois, ${p.nome.toLowerCase()}, ${p.min} min` : a ? 'última parte' : 'pode encerrar')}</span></div></div>
+<div class="alvo"><span>Seu alvo</span><strong>${esc(a ? T.alvo(a.zona, G.perfil) : 'Solte as pernas e beba água')}</strong></div>
+<div class="tres"><div><b id="vel"></b>${G.perfil.esporte === 'Ciclismo' ? 'km/h' : 'min por km'}</div><div><b id="km"></b>km</div><div><b id="total"></b>total</div></div>
+<div class="fases" aria-hidden="true">${s.fases.map((x, i) => `<i style="flex:${x.min} 1 0;height:${ALT[x.zona] * 100}%;background:${i > f.i ? '#3a404d' : CLARO[x.zona]};${tot > 60 && x.min < 2 ? 'min-width:2px' : ''}"></i>`).join('')}</div>
+<p id="sinal" class="peq" style="text-align:center;color:#a9afbc"></p>
+<div class="tres botoes">${bola(confirmaFim ? 'Confirmar fim' : 'Encerrar', 'encerrar', '<rect x="5" y="5" width="14" height="14" rx="4"/>')}${bola(R.pausado ? 'Continuar' : 'Pausar', 'pausar', R.pausado ? '<path d="M7 4.500v15a1 1 0 0 0 1.500.860l12-7.500a1 1 0 0 0 0-1.720l-12-7.500A1 1 0 0 0 7 4.500z"/>' : '<rect x="5.500" y="4" width="4.500" height="16" rx="2.200"/><rect x="14" y="4" width="4.500" height="16" rx="2.200"/>', 1)}${a ? bola('Próxima', 'fase', '<path d="M4 5.500v13a1 1 0 0 0 1.500.800L15 13v5.500a1.200 1.200 0 0 0 1.200 1.200h1.600a1.200 1.200 0 0 0 1.200-1.200v-13a1.200 1.200 0 0 0-1.200-1.200h-1.600A1.200 1.200 0 0 0 15 5.500V11L5.500 4.700A1 1 0 0 0 4 5.500z"/>') : '<div></div>'}</div>`;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && R && !R.pausado) { acordado(); tique(); } });
+
+// ---------- evolução
+function telaEvolucao() {
+  const e = T.evolucao([...(G.planos || []), G.plano]);
+  if (!e.treinos.length) return '<h1>Evolução</h1><div class="card"><h2>Ainda sem treinos</h2><p class="mut">Quando você terminar o primeiro, ele aparece aqui.</p></div>';
+  const l = e.semanas.slice(-8), max = Math.max(...l.map((s) => Math.max(s.plano, s.feito))), h = (m) => m < 60 ? m + ' min' : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
+  return `<h1>Evolução</h1><div class="tres placas">${[[h(e.min), 'de treino'], [e.km ? v1(e.km) : '--', 'km gravados'], [e.treinos.length, e.treinos.length > 1 ? 'treinos' : 'treino']].map(([a, b]) => `<div class="card"><b>${a}</b>${b}</div>`).join('')}</div>
+<div class="card"><h2>Tempo por semana</h2><div class="semanas">${l.map((s) => `<div role="img" aria-label="Semana ${s.n}: ${h(s.feito)} feitos de ${h(s.plano)}"><span>${h(s.feito)}</span><i style="height:${Math.max(6, Math.max(s.plano, s.feito) / max * 130)}px"><u style="height:${s.feito / Math.max(s.plano, s.feito) * 100}%"></u></i><small>S${s.n}</small></div>`).join('')}</div><p class="mut peq">Azul é o que você fez. O fundo claro é o que estava na planilha.</p></div>
+<div class="card"><h2>Últimos treinos</h2>${e.treinos.slice(-8).reverse().map((s) => `<div class="faixa"><i style="background:${T.ehDuro(s) ? COR[4] : COR[2]}"></i><span><strong style="font-weight:600">${esc(s.nome)}</strong><br><span class="mut peq">${dm(mais(data(s.inicio), s.i))}, ${COMO[s.como].toLowerCase()}</span></span><b>${s.feito?.km ? v1(s.feito.km) + ' km' : T.feitoMin(s) + ' min'}</b></div>`).join('')}</div>`;
 }
 
 // ---------- ajustes
@@ -173,7 +248,7 @@ let confirmaApagar = false;
 // ---------- entrada
 function telaLogin() {
   const c = modoLogin === 'criar';
-  return `<div style="margin:auto 0"><h1 style="font-size:60px;letter-spacing:-.03em">GIRUN</h1><p style="font-size:21px;margin-top:10px;max-width:300px">Seu técnico de ciclismo e corrida, com uma planilha feita para você.</p></div>
+  return `<div style="margin:auto 0"><h1 style="font-size:60px;letter-spacing:-.03em;line-height:1">${NOME}</h1><p style="font-size:21px;margin-top:10px;max-width:300px">Seu técnico de ciclismo e corrida, com uma planilha feita para você.</p></div>
 <form class="pilha" data-f="login"><button type="button" class="btn" data-a="google">Entrar com Google</button><p class="mut peq" style="text-align:center">ou com e-mail</p><input class="texto linha" name="e" type="email" autocomplete="email" required placeholder="Seu e-mail" aria-label="Seu e-mail"><input class="texto linha" name="s" type="password" minlength="${c ? 8 : 6}" autocomplete="${c ? 'new-password' : 'current-password'}" required placeholder="Sua senha" aria-label="Sua senha"><button class="btn claro">${c ? 'Criar minha conta' : 'Entrar'}</button></form>
 <button class="link" data-a="modo">${c ? 'Já tenho conta' : 'Criar uma conta'}</button>${c ? '' : '<button class="link" data-a="senha" style="padding-top:0">Esqueci a senha</button>'}<p class="mut peq" style="text-align:center">Ao entrar, você aceita a <a href="/privacidade.html" target="_blank">política de privacidade</a>. Para maiores de 18 anos.</p>`;
 }
@@ -183,12 +258,13 @@ function telaEscolha() {
   return `<div class="divide"><button data-a="esporte" data-v="Ciclismo" style="background:#12141a">Ciclismo<small>estrada, MTB, rolo</small></button><button data-a="esporte" data-v="Corrida" style="background:#2f6bff">Corrida<small>rua, trilha, esteira</small></button><h1>Escolha seu esporte</h1><svg aria-hidden="true" viewBox="0 0 360 360" fill="none" stroke="#fff"><path d="${arco(166, 0)}" stroke="#ff9f2e" stroke-width="16"/><path d="${arco(152, 0)}" stroke-width="7"/><path d="${r}" stroke-width="1.6"/><path d="${arco(18, 0)}" stroke-width="9"/><path d="${[172, 142, 112, 82, 52].map((x) => arco(x, 1)).join('')}" stroke-width="4"/></svg></div>`;
 }
 
-const NAV = [['hoje', 'Hoje', '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300L19 19M19 5l-1.700 1.700M6.700 17.300L5 19"/>'], ['planilha', 'Planilha', '<rect x="3.500" y="5" width="17" height="15.500" rx="4"/><path d="M3.500 10h17M8 2.500V6M16 2.500V6"/>'], ['ajustes', 'Ajustes', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.800"/><circle cx="8" cy="17" r="2.800"/>']];
+const NAV = [['hoje', 'Hoje', '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300L19 19M19 5l-1.700 1.700M6.700 17.300L5 19"/>'], ['planilha', 'Planilha', '<rect x="3.500" y="5" width="17" height="15.500" rx="4"/><path d="M3.500 10h17M8 2.500V6M16 2.500V6"/>'], ['evolucao', 'Evolução', '<path d="M5 20v-6M12 20V9M19 20V4"/>'], ['ajustes', 'Ajustes', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.800"/><circle cx="8" cy="17" r="2.800"/>']];
 function desenhar() {
-  const com = ['hoje', 'planilha', 'ajustes'].includes(tela);
-  $app.className = com ? 'comnav' : '';
-  $app.innerHTML = { login: telaLogin, escolha: telaEscolha, passo: telaPasso, resultado: telaResultado, hoje: telaHoje, planilha: telaPlanilha, treino: telaTreino, ajustes: telaAjustes }[tela]()
+  const com = ['hoje', 'planilha', 'evolucao', 'ajustes'].includes(tela);
+  $app.className = com ? 'comnav' : tela === 'gravar' ? 'gravar' : '';
+  $app.innerHTML = { login: telaLogin, escolha: telaEscolha, passo: telaPasso, resultado: telaResultado, hoje: telaHoje, planilha: telaPlanilha, treino: telaTreino, evolucao: telaEvolucao, gravar: telaGravar, ajustes: telaAjustes }[tela]()
     + (com ? `<nav aria-label="Principal">${NAV.map(([t, n, i]) => `<button data-a="ir" data-t="${t}" ${t === tela ? 'aria-current="page"' : ''}><svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${t === tela ? 2.6 : 2}" stroke-linecap="round" stroke-linejoin="round">${i}</svg>${n}</button>`).join('')}</nav>` : '');
+  if (tela === 'gravar') pintar(T.faseEm(G.plano.semana[dia].fases, corrido() / 1000 + R.pulo));
 }
 const ir = (t) => { tela = t; confirmaApagar = false; desenhar(); scrollTo(0, 0); };
 function andar(d) {
@@ -220,6 +296,7 @@ const ACOES = {
   como: (b) => { const s = G.plano.semana[dia]; s.como = b.dataset.v; if (s.como === 'nao') { delete s.dor; delete s.nota; } desenhar(); },
   dor: () => { const s = G.plano.semana[dia]; s.dor = !s.dor; desenhar(); },
   salvarTreino: async () => { if (await salvar()) { avisar('Anotado. Isso entra na sua próxima semana.'); ir('planilha'); } },
+  iniciar: (b) => { dia = Number(b.dataset.i); comecar(); }, pausar, fase: proximaFase, encerrar,
   furou: async () => { const r = T.remarcar(G.plano.semana, dia); if (!r) return; G.plano.semana = r.semana; if (await salvar()) { avisar(r.para ? `Pronto. Passei para ${r.para.toLowerCase()}.` : 'Sem problema. Não há outro dia livre, então seguimos sem ele.'); ir('planilha'); } },
   salvarAjustes: async () => { const p = G.perfil; if (!(valor(p.idade) >= 18 && valor(p.peso) >= 30 && valor(p.altura) >= 120)) return avisar('Confira idade, peso e altura.'); if (await salvar()) avisar('Salvo.'); },
   refazer: (b) => { G.passo = b.dataset.p; G.soSaude = true; ir('passo'); }, trocar: () => ir('escolha'),
@@ -241,8 +318,9 @@ $app.addEventListener('change', (e) => { const k = e.target.dataset.s; if (!k) r
 
 D.aoMudar(async (u) => {
   conta = u;
-  if (!u) { G = null; modoLogin = 'entrar'; return ir('login'); }
+  if (!u) { G = null; parar(); modoLogin = 'entrar'; return ir('login'); }
   try { G = await D.ler(); } catch (e) { console.error(e.code || e); $app.innerHTML = '<div class="card" style="margin:auto 0"><h1>Não consegui abrir seus dados</h1><p class="mut">Confira a internet e recarregue a página.</p></div>'; return; }
   if (!G) G = vazio();
+  if (G.plano && retomar()) return;
   ir(G.plano ? 'hoje' : !G.perfil.esporte ? 'escolha' : passos(G.perfil).some((s) => s.k === G.passo) ? 'passo' : 'escolha');
 });

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../js/treino.js';
+test('fase certa a cada segundo', () => { const f = [{ min: 1 }, { min: 2 }]; assert.equal(T.faseEm(f, 59).i, 0); assert.equal(T.faseEm(f, 60).i, 1); assert.equal(T.faseEm(f, 60).falta, 120); assert.equal(T.faseEm(f, 180).i, 2); });
+const anda = (v, n, extra = () => ({})) => { let g = { m: 0, ms: 0 }; for (let i = 0; i <= n; i++) g = T.pontoGPS(g, { lat: -19.75 + (v * i) / 111195, lon: -47.93, erro: 6, t: i * 1000, ...extra(i) }, 'Ciclismo'); return g; };
+test('1 km em linha reta dá 1 km', () => assert.ok(Math.abs(anda(10, 100).m - 1000) < 15));
+test('parado com GPS tremendo quase não soma', () => { let g = { m: 0, ms: 0 }; for (let i = 0; i < 600; i++) g = T.pontoGPS(g, { lat: -19.75 + Math.sin(i * 7) * 2e-5, lon: -47.93 + Math.cos(i * 5) * 2e-5, erro: 12, t: i * 1000 }, 'Corrida'); assert.ok(g.m < 30, String(g.m)); });
+test('salto do GPS é ignorado', () => assert.ok(anda(10, 100, (i) => (i === 50 ? { lat: -19.6 } : {})).m < 1030));
+test('sinal ruim é ignorado', () => assert.equal(anda(10, 50, () => ({ erro: 80 })).m, 0));
+test('evolução soma o gravado e o marcado', () => { const e = T.evolucao([{ n: 1, inicio: '2027-01-04', semana: [{ nome: 'a', fases: [{ min: 30, zona: 2 }], como: 'ok' }, { nome: 'b', fases: [{ min: 40, zona: 4 }], como: 'ok', feito: { seg: 1800, km: 12 } }, { nome: 'c', fases: [{ min: 50, zona: 2 }], como: 'nao' }] }]); assert.equal(e.min, 60); assert.equal(e.km, 12); assert.equal(e.semanas[0].plano, 120); });

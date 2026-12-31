@@ -169,3 +169,31 @@ export function remarcar(semana, i) {
   s[i] = { ...t, como: 'nao' };
   return { semana: s, para: null };
 }
+
+// ---------- gravação do treino
+export function faseEm(fases, seg) {
+  let t = 0;
+  for (let i = 0; i < fases.length; i++) { const d = fases[i].min * 60; if (seg < t + d) return { i, passou: seg - t, falta: t + d - seg, dura: d, fim: t + d }; t += d; }
+  return { i: fases.length, passou: 0, falta: 0, dura: 0, fim: t };
+}
+export function distancia(a, b) {
+  const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2;
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(x)));
+}
+// Junta um ponto do GPS. Descarta sinal ruim, tremida parado e saltos impossíveis.
+export function pontoGPS(g, p, esporte) {
+  if (p.erro > 35) return g;
+  if (!g.ult) return { ...g, ult: p };
+  const m = distancia(g.ult, p), s = (p.t - g.ult.t) / 1000;
+  if (s <= 0) return g;
+  if (m / s > (esporte === 'Ciclismo' ? 30 : 9)) return { ...g, ruins: (g.ruins || 0) + 1, ult: (g.ruins || 0) >= 2 ? p : g.ult };
+  if (m < Math.max(5, p.erro * 0.4)) return s > 6 ? { ...g, ms: 0 } : g;
+  return { m: g.m + m, ms: m / s, ult: p, ruins: 0 };
+}
+// ---------- evolução
+export const feitoMin = (s) => (!s.como || s.como === 'nao' ? 0 : s.feito?.seg ? Math.round(s.feito.seg / 60) : minutos(s));
+export function evolucao(planos) {
+  const semanas = planos.map((p) => ({ n: p.n, inicio: p.inicio, plano: totalSemana(p.semana), feito: p.semana.reduce((a, s) => a + feitoMin(s), 0) }));
+  const treinos = planos.flatMap((p) => p.semana.map((s, i) => ({ ...s, i, inicio: p.inicio }))).filter((s) => feitoMin(s) > 0);
+  return { semanas, treinos, km: treinos.reduce((a, s) => a + (s.feito?.km || 0), 0), min: treinos.reduce((a, s) => a + feitoMin(s), 0), fortes: treinos.filter(ehDuro).length };
+}
