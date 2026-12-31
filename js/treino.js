@@ -89,7 +89,9 @@ export const FASES = {
   volta: ['Recuperação', 'Depois da prova, só movimento leve. Sem treino forte.']
 };
 export function faseDa(p, inicio, primeira = false) {
-  const prova = provaDe(p); if (!prova || !inicio) return null;
+  const prova = provaDe(p); if (!inicio) return null;
+  // Sem prova também há semana leve: três subindo, uma aliviando.
+  if (!prova) return num(p.semanaPlano) >= 4 && num(p.semanaPlano) % 4 === 0 ? 'leve' : null;
   const t = semanasDescanso(p) * 7, seg = difDias(inicio, prova), dom = seg - 6; // dias até a prova na segunda e no domingo
   if (seg < 0) return seg >= -(t >= 21 ? 14 : 7) ? 'volta' : null;
   if (seg <= 6) return 'prova';
@@ -115,7 +117,7 @@ export function caminho(p, inicio, primeira = false) {
 }
 // O maior treino que cabe na rotina basta para a prova?
 export function longoCurto(p) {
-  const pede = { 'Meia maratona': 90, Maratona: 150, 'Meu primeiro 100 km': 180, 'Trail de 12 km': 75, 'Trail de 21 km': 120, 'Trail de 50 km': 180 }[p.meta], cabe = limites(p).longo;
+  const pede = { 'Meia maratona': 90, Maratona: 150, 'Meu primeiro 100 km': 180, 'Trail de 12 km': 75, 'Trail de 21 km': 120, 'Trail de 50 km': 150 }[p.meta], cabe = limites(p).longo;
   return pede && cabe < pede ? { pede, cabe } : null;
 }
 
@@ -146,7 +148,7 @@ export function limites(p) {
   else if (dor) duros = Math.min(duros, 1);
   if (dias <= 2) duros = Math.min(duros, 1);
   const v = faseVolta(p)?.fase; if (v) duros = 0;
-  const cheio = num(p.longo) ? lim(num(p.longo), tempo, p.esporte === 'Ciclismo' ? 300 : 180) : Math.round(tempo * (p.esporte === 'Ciclismo' ? 1.8 : 1.4));
+  const cheio = num(p.longo) ? lim(num(p.longo), tempo, p.esporte === 'Ciclismo' ? 300 : 150) : Math.round(tempo * (p.esporte === 'Ciclismo' ? 1.8 : 1.4));
   return { dias, tempo, duros, zonaMax: t.leve || v === 'adaptacao' ? 2 : duros === 0 ? 3 : n === 1 ? 4 : 5, longo: v === 'adaptacao' ? Math.min(cheio, Math.round(tempo * 1.3)) : cheio };
 }
 
@@ -162,7 +164,7 @@ export function volumeInicial(p) {
 const QUAIS = { 2: [1, 5], 3: [1, 3, 5], 4: [1, 3, 5, 6], 5: [1, 2, 3, 5, 6], 6: [0, 1, 2, 3, 5, 6] };
 const r5 = (x) => Math.max(5, Math.round(x / 5) * 5);
 
-function sessao(tipo, min, p) {
+function sessao(tipo, min, p, max6 = 4) {
   const novato = p.esporte === 'Corrida' && ['Ainda não corro', 'Até 2 km'].includes(p.base);
   if (novato) {
     const corre = p.base === 'Até 2 km' ? 2 : 1, voltas = lim(Math.floor((min - 10) / (corre + 2)), 4, 15);
@@ -175,7 +177,8 @@ function sessao(tipo, min, p) {
   const aq = Math.min(12, r5(min * 0.2)), meio = min - aq * 2;
   const entre = (n, forte, leve, z) => { const f = []; for (let i = 0; i < n; i++) f.push({ nome: `Tiro ${i + 1} de ${n}`, min: forte, zona: z }, { nome: 'Respira', min: leve, zona: 1 }); return f; };
   const monta = (f) => { const sobra = Math.max(5, min - aq - f.reduce((a, x) => a + x.min, 0)), solto = sobra > aq + 9; return [{ nome: 'Aquecimento', min: aq, zona: 2 }, ...f, ...(solto ? [{ nome: 'Ritmo de conversa', min: sobra - aq, zona: 2 }] : []), { nome: 'Volta à calma', min: solto ? aq : sobra, zona: 1 }]; };
-  if (tipo === 'limiar') { const n = lim(Math.floor(meio / 9), 2, 4); return { nome: `${n} tiros de 6 min`, fases: monta(entre(n, 6, 3, 4)), porque: 'Tiros longos ensinam o corpo a segurar um esforço forte por mais tempo.' }; }
+  if (tipo === 'ritmo') { const n = lim(Math.floor(meio / 11), 2, 3); return { nome: `${n} blocos de ritmo`, fases: monta(Array.from({ length: n }, (_, i) => [{ nome: `Ritmo firme ${i + 1} de ${n}`, min: 8, zona: 3 }, { nome: 'Respira', min: 3, zona: 1 }]).flat()), porque: 'Ritmo firme e controlado, sem sofrer. É a ponte entre o treino leve e o forte.' }; }
+  if (tipo === 'limiar') { const n = lim(Math.min(Math.floor(meio / 9), max6), 2, 4); return { nome: `${n} tiros de 6 min`, fases: monta(entre(n, 6, 3, 4)), porque: 'Tiros longos ensinam o corpo a segurar um esforço forte por mais tempo.' }; }
   if (tipo === 'tiros') { const n = lim(Math.floor(meio / 5), 3, 6); return { nome: `${n} tiros de 2 min`, fases: monta(entre(n, 2, 3, 5)), porque: 'Tiros curtos e bem fortes aumentam o seu fôlego máximo.' }; }
   if (tipo === 'longo') return { nome: p.esporte === 'Ciclismo' ? 'Pedal longo' : 'Corrida longa', fases: [{ nome: 'Começo solto', min: aq, zona: 1 }, { nome: 'Ritmo de conversa', min: min - aq, zona: 2 }], porque: 'O treino longo é a base da sua resistência. Se estiver ofegante, diminua.' };
   if (tipo === 'solto') return { nome: p.esporte === 'Ciclismo' ? 'Giro solto' : 'Trote solto', fases: [{ nome: 'Bem solto', min, zona: 1 }], porque: 'Movimento leve ajuda a recuperar sem cansar mais.' };
@@ -194,7 +197,9 @@ export function maiorRecente(planos, treinos, hoje) {
 }
 export function semanaBase(p, volume = volumeInicial(p), { inicio, desde = 0, primeira = false, maior = 0 } = {}) {
   const teto = tetoCorrida(p, maior), cabe = (m) => (teto ? Math.min(m, teto) : m);
-  const fase = faseDa(p, inicio, primeira);
+  const fase = faseDa(p, inicio, primeira), transicao = faseVolta(p)?.fase === 'transicao';
+  // Corrida: tempo forte por sessão perto de 10% da semana (Daniels). Semana curta fica no ritmo moderado.
+  const max6 = p.esporte === 'Corrida' ? Math.floor((volume * 0.12) / 6) : 4, qualidade = nivel(p) === 1 || max6 < 2 ? 'ritmo' : 'limiar';
   const l = limites(p), dias = QUAIS[l.dias], pesos = dias.map((d) => (d === 5 ? (num(p.longo) ? lim(l.longo / l.tempo, 1.2, p.esporte === 'Ciclismo' ? 3 : 2.2) : 1.5) : d === 6 || d === 0 ? 0.75 : 1)), soma = pesos.reduce((a, b) => a + b, 0);
   if (fase) return DIAS.map((dia, d) => {
     const falta = difDias(maisDias(inicio, d), p.prova), i = dias.indexOf(d), n = nivel(p), descansa = (porque) => ({ dia, nome: 'Descanso', fases: [], porque });
@@ -205,18 +210,18 @@ export function semanaBase(p, volume = volumeInicial(p), { inicio, desde = 0, pr
     if (falta === 2) return descansa('A dois dias da prova, descansar vale mais do que treinar.');
     if (falta === 1) return n >= 2 && desde <= d ? { dia, ...sessao('solto', p.esporte === 'Ciclismo' ? 25 : 15, p), nome: 'Soltar as pernas', porque: 'Bem leve, só para chegar solto amanhã. Se preferir, descanse.' } : descansa('Amanhã é a prova. Separe roupa e comida, e durma cedo.');
     if (i < 0) return descansa('Descansar também é treino: é aqui que o corpo melhora.');
-    const longo = d === 5 && falta > 7, c = corteDoDia(p, fase, falta), min = cabe(Math.max(20, r5(lim((volume * pesos[i]) / soma, 20, longo ? l.longo : l.tempo) * c)));
+    const longo = d === 5 && !(falta <= 7), c = corteDoDia(p, fase, falta), min = cabe(Math.max(20, r5(lim((volume * pesos[i]) / soma, 20, longo ? l.longo : l.tempo) * c)));
     const duros = ['volta', 'leve'].includes(fase) ? 0 : fase === 'base' ? Math.min(1, l.duros) : l.duros, perto = falta > 0 && falta <= 7, curto = teto && teto < 30;
-    const tipo = longo ? 'longo' : duros >= 1 && d === 1 && (perto ? falta >= 4 && !curto : min >= 35) ? (perto ? 'ativa' : 'limiar') : duros >= 2 && d === 3 && (perto ? falta >= 4 && !curto : min >= 35) ? (perto ? 'ativa' : 'tiros') : perto || d === 6 || d === 0 || fase === 'volta' ? 'solto' : 'leve';
-    return { dia, ...sessao(tipo, tipo === 'ativa' ? Math.max(30, min) : min, p) };
+    const tipo = longo ? 'longo' : duros >= 1 && d === 1 && (perto ? falta >= 4 && !curto : min >= 35) ? (perto ? 'ativa' : fase === 'base' ? 'ritmo' : qualidade) : transicao && d === 1 && !perto && fase !== 'leve' && fase !== 'volta' && min >= 35 ? 'ritmo' : duros >= 2 && d === 3 && (perto ? falta >= 4 && !curto : min >= 35) ? (perto ? 'ativa' : max6 < 2 ? 'ritmo' : 'tiros') : perto || d === 6 || d === 0 || fase === 'volta' ? 'solto' : 'leve';
+    return { dia, ...sessao(tipo, tipo === 'ativa' ? Math.max(30, min) : min, p, max6) };
   });
   return DIAS.map((dia, d) => {
     const i = dias.indexOf(d);
     if (i < 0) return { dia, nome: 'Descanso', fases: [], porque: 'Descansar também é treino: é aqui que o corpo melhora.' };
     const longo = d === 5, min = cabe(r5(lim((volume * pesos[i]) / soma, 20, longo ? l.longo : l.tempo)));
     const n = nivel(p);
-    const tipo = longo ? 'longo' : d === 1 && l.duros >= 1 && min >= 35 ? 'limiar' : d === 3 && l.duros >= 2 && min >= 35 ? (n >= 2 ? 'tiros' : 'leve') : d === 6 || d === 0 ? 'solto' : 'leve';
-    return { dia, ...sessao(tipo, min, p) };
+    const tipo = longo ? 'longo' : d === 1 && min >= 35 && l.duros >= 1 ? qualidade : d === 1 && min >= 35 && transicao ? 'ritmo' : d === 3 && l.duros >= 2 && min >= 35 ? (n >= 2 && max6 >= 2 ? 'tiros' : 'leve') : d === 6 || d === 0 ? 'solto' : 'leve';
+    return { dia, ...sessao(tipo, min, p, max6) };
   });
 }
 
@@ -322,3 +327,9 @@ export function resumoFase(fase, anterior) {
   return [f, calma && !/dor/.test(anterior?.motivo || '') ? '' : anterior?.motivo].filter(Boolean).join(' ');
 }
 export const textoVolta = (v) => (v.fase === 'adaptacao' ? `Você está voltando de uma parada. ${v.faltam === 1 ? 'Nesta semana' : `Nas próximas ${v.faltam} semanas`}, só base: treino leve, terreno tranquilo e nada de subida forte. O fôlego volta antes do resto do corpo.` : 'A base está voltando. Agora entra um pouco de ritmo moderado, ainda sem treino forte.');
+// O que levar no treino longo. Faixas de prática comum; quem tem diabetes segue o próprio médico.
+export function abastecer(p, s) {
+  const m = minutos(s); if (m < 90) return '';
+  if (tem(p.saude, 'Diabetes') || tem(p.remedio, 'Para diabetes')) return 'Treino longo pede comida e água. Como você tem diabetes, combine com seu médico o que levar e quando medir a glicose.';
+  return `Leve água e comida. Coma um pouco desde o começo, sem esperar a fome: cerca de ${m >= 150 ? '40 a 60' : '30'} g de carboidrato por hora. Uma banana tem uns 25 g. Use só o que já testou.`;
+}
