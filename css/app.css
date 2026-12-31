@@ -56,4 +56,4 @@ nav{position:fixed;z-index:5;left:50%;translate:-50% 0;bottom:calc(14px + env(sa
 .etq{grid-column:3/5;justify-self:end;background:var(--ink);color:#fff;border-radius:14px;padding:5px 14px;font-size:14px;font-weight:700}
 button.linha{border:0;text-align:left;width:100%}[hidden]{display:none!important}
 
-.semanas{margin-top:12px}.semanas summary{cursor:pointer;font-weight:600;padding:12px 0;color:#2f6bff}
+.porsemana{margin-top:12px}.porsemana summary{cursor:pointer;font-weight:600;padding:12px 0;color:#2f6bff}
