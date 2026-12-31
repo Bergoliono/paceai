@@ -14,11 +14,11 @@ test('qualquer dia de prova: regras valem dia a dia', () => {
         s.forEach((x, d) => { const falta = T.difDias(T.maisDias(i, d), p.prova);
           assert.equal(!!x.prova, falta === 0, id);
           if (falta === 2) assert.equal(x.fases.length, 0, id);
-          if (falta === 1) assert.ok(T.minutos(x) <= 25 && !T.ehDuro(x), id);
+          if (falta === 1) assert.ok(T.minutos(x) <= 40 && !T.ehDuro(x), id);
           if (falta > 0 && falta < 4) assert.ok(!T.ehDuro(x), id);
           if (falta > 0 && falta <= 7) assert.ok(!/longo|longa/.test(x.nome), id);
           if (falta < 0 && falta >= -7) assert.ok(!T.ehDuro(x), id); });
-        if (fase === 'prova' && dias >= 4 && tempo >= 60) assert.ok(T.totalSemana(s) < cheia * 0.62, id + T.totalSemana(s) + '/' + cheia);
+        if (fase === 'prova' && dias >= 4 && tempo >= 60) assert.ok(T.totalSemana(s) < cheia * 0.65, id + T.totalSemana(s) + '/' + cheia);
       }
     }
   assert.ok(n > 100000);

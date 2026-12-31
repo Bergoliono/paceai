@@ -3,7 +3,7 @@ import * as T from '../js/treino.js';
 import { metodoPara } from './metodo.js';
 
 const PROJETO = 'pace-ai-coach', MODELO = 'claude-sonnet-5-6';
-const LIMITE = Number(process.env.LIMITE_PLANILHAS || 4);
+const LIMITE = Number(process.env.LIMITE_PLANILHAS || 10);
 const chaves = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
 
 async function quem(req) {
@@ -52,10 +52,12 @@ const SISTEMA = `Você é um treinador brasileiro de ciclismo e corrida, experie
 Regras que não podem ser quebradas:
 - Devolva os 7 dias, de Segunda a Domingo. Dia sem treino tem fases vazias e nome "Descanso".
 - Respeite todos os números de "limites". Nunca ponha dois dias com zona 4 ou 5 seguidos.
-- O total de minutos pode ficar até 10% acima da semana base, nunca mais. Na dúvida, menos.
+- O total de minutos pode ficar até 10% acima da semana base, nunca mais. A semana base já é prudente: não encurte sem um motivo claro na história, e nunca abaixo de 85% dela.
+- Nenhum treino fica mais curto que "limites.minimoPorTreino" minutos, a não ser que a semana base já traga menos. Ninguém se arruma para treinar 20 minutos. Se quiser aliviar, tire um dia, não picote os treinos.
 - Se vier "prova", a semana inteira serve àquela data. Respeite a fase: em semana leve, descanso antes da prova, semana da prova ou recuperação, não passe do total da semana base nem acrescente treino forte. Mantenha iguais à semana base o dia da prova e os três dias antes dele.
 - Se vier "voltaDeParada", a semana é de volta: na fase adaptacao, só zonas 1 e 2 e nenhuma subida forte; na transicao, no máximo zona 3. Se vier "maiorSessaoMin", nenhuma corrida passa desse tempo.
 - Se a "historia" contar uma parada longa ou recente que as outras respostas não mostram, seja ainda mais cauteloso que a semana base.
+- Se a semana usa bem menos tempo do que a pessoa tem em "disponivel", explique no resumo, em uma frase, por que começa assim e que vai crescer.
 - Use a história da pessoa. Quem já foi atleta recupera o fôlego antes de tendões e articulações: não confunda passado com condição atual.
 - "marcaQuando" diz de quando é o ftp ou o tempo de 5 km. Se não for dos últimos 2 meses, trate como passado: não cite como capacidade atual nem como alvo.
 - Repetições viram fases separadas (Tiro 1 de 4, Respira, Tiro 2 de 4...).
@@ -80,11 +82,11 @@ export default async function handler(req, res) {
     const a = req.body?.anterior;
     if (Array.isArray(a?.semana) && a.semana.length === 7) {
       const semana = a.semana.map((s, i) => ({ dia: T.DIAS[i], nome: texto(s?.nome, 40), como: ['facil', 'ok', 'pesado', 'nao'].includes(s?.como) ? s.como : null, dor: s?.dor === true, nota: texto(s?.nota, 200), feito: s?.feito ? { seg: Math.min(43200, num2(s.feito.seg)), km: num2(s.feito.km) } : null, fases: (Array.isArray(s?.fases) ? s.fases.slice(0, 40) : []).map((f) => ({ nome: texto(f?.nome, 40), min: Math.min(300, Math.max(0, Number(f?.min) || 0)), zona: Number(f?.zona) || 1 })) }));
-      const px = T.proximoVolume({ semana });
+      const px = T.proximoVolume({ semana }, p);
       ref = Math.min(px.volume, T.tetoSemana(p) * 1.15);
       // Numa semana leve o total cai de propósito: a próxima parte da carga cheia, não da reduzida.
       const cheia = num2(a.ref), total = T.totalSemana(semana);
-      if (cheia && total) ref = Math.min(cheia * lim(px.volume / total, 0.75, 1.08), T.tetoSemana(p) * 1.15);
+      if (cheia && total) ref = Math.min(cheia * lim(px.volume / total, 0.75, 1.1), T.tetoSemana(p) * 1.15);
       if (semana.some((s) => s.dor)) p.dor = [...p.dor.filter((x) => x !== 'Nenhuma'), 'Dor na última semana'];
       anterior = { motivo: px.motivo, treinos: semana.filter((s) => s.fases.length).map((s) => ({ dia: s.dia, nome: s.nome, minutos: T.minutos(s), minutosFeitos: T.feitoMin(s), km: s.feito?.km || undefined, como: s.como || 'não respondeu', dor: s.dor, nota: s.nota })) };
     }
@@ -98,7 +100,7 @@ export default async function handler(req, res) {
     if (barrado) return segura(barrado);
 
     const { liberado, treinos, ...atleta } = p, falta = inicio && p.prova ? T.difDias(inicio, p.prova) : null;
-    const pedido = { voltaDeParada: volta && { ...volta, orientacao: T.textoVolta(volta) }, maiorSessaoMin: T.tetoCorrida(p, maior) || undefined, atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: T.limites(p), prazoCurto: T.prazoCurto(p), prova: fase && { data: p.prova, km: T.kmProva(p) || undefined, diasDepoisDaSegunda: falta, semanasAteLa: Math.max(0, Math.floor(falta / 7)), fase: T.FASES[fase].join(': ') }, semanaAnterior: anterior, semanaBase: base };
+    const pedido = { voltaDeParada: volta && { ...volta, orientacao: T.textoVolta(volta) }, maiorSessaoMin: T.tetoCorrida(p, maior) || undefined, atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: { ...T.limites(p), minimoPorTreino: T.minSessao(p) }, disponivel: { dias: p.dias, minutosPorDia: p.tempo, minutosTreinoLongo: p.longo }, prazoCurto: T.prazoCurto(p), prova: fase && { data: p.prova, km: T.kmProva(p) || undefined, diasDepoisDaSegunda: falta, semanasAteLa: Math.max(0, Math.floor(falta / 7)), fase: T.FASES[fase].join(': ') }, semanaAnterior: anterior, semanaBase: base };
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', signal: AbortSignal.timeout(100000),
       headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },

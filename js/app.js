@@ -130,17 +130,19 @@ function inicioPlano(ant) {
 const idxHoje = () => Math.round((data(iso(new Date())) - data(G.plano.inicio)) / 864e5);
 const dm = (d) => d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
 const AVISOS = { email: 'Confirme seu e-mail para a IA personalizar a próxima. Esta é a planilha base, segura para o seu nível.', limite: 'Você já usou as planilhas com IA do teste. Esta é a planilha base, segura para o seu nível.', regras: 'A IA ainda não foi ativada neste app. Esta é a planilha base, segura para o seu nível.', ia: 'A IA não respondeu agora. Esta é a planilha base, segura para o seu nível.', conferencia: 'A IA sugeriu algo acima do seguro para você, então usei a planilha base.' };
-async function montar(anterior) {
+// refaz: troca a semana que ainda não teve nenhum treino marcado, sem avançar para a próxima.
+const intacta = () => G.plano && !G.plano.semana.some((s) => s.como || s.feito) && idxHoje() <= 6;
+async function montar(anterior, refaz) {
   if (ocupado) return; ocupado = true; desenhar();
   try {
     G.perfil.semanaPlano = (anterior?.n || 0) + 1;
     const maior = T.maiorRecente([...(G.planos || []), ...(anterior ? [anterior] : [])], G.perfil.treinos, T.hojeISO());
-    const inicio = inicioPlano(anterior?.inicio), i = T.difDias(inicio, T.hojeISO()), desde = i > 0 && i < 7 && i > (G.perfil.prova && T.faseDa(G.perfil, inicio) === 'prova' ? 0 : 1) ? i : 0;
+    const inicio = refaz || inicioPlano(anterior?.inicio), i = T.difDias(inicio, T.hojeISO()), desde = i > 0 && i < 7 && i > (G.perfil.prova && T.faseDa(G.perfil, inicio) === 'prova' ? 0 : 1) ? i : 0;
     if (!conta.confirmado) conta.confirmado = await D.confirmado().catch(() => false);
     const r = await fetch('/api/planilha', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await D.chave() }, body: JSON.stringify({ perfil: G.perfil, inicio, desde, maior, anterior: anterior && { semana: anterior.semana, ref: anterior.ref } }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { avisar({ entrar: 'Sua entrada expirou. Saia e entre de novo.', medico: 'Falta a liberação médica.', perfil: 'Falta preencher seus dados em Ajustes.' }[d.erro] || 'Não consegui montar agora. Tente de novo.'); return; }
-    if (anterior) G.planos = [...(G.planos || []), anterior].slice(-12);
+    if (anterior && !refaz) G.planos = [...(G.planos || []), anterior].slice(-12);
     G.plano = { inicio, semana: d.semana, ref: d.ref, fase: d.fase || null, resumo: d.resumo || '', ia: d.ia, aviso: d.ia ? '' : AVISOS[d.aviso] || '', n: (anterior?.n || 0) + 1 };
     G.passo = 'pronto'; await salvar(); tela = 'planilha';
   } catch (e) { erro(e); } finally { ocupado = false; desenhar(); scrollTo(0, 0); }
@@ -187,7 +189,7 @@ const cartao = (s, i) => `<div class="card">${grafico(s)}${legenda(s)}</div>${s.
 
 function proxima() {
   const t = G.plano.semana.filter((s) => s.fases.length), r = t.filter((s) => s.como).length, pode = r * 2 >= t.length || idxHoje() > 6;
-  return pode ? `<button class="btn azul" data-a="proxima" ${ocupado ? 'disabled' : ''}>${ocupado ? 'Montando, leva até 1 minuto...' : 'Montar a próxima semana'}</button>` : `<p class="mut peq" style="text-align:center">Marque como foi em pelo menos metade dos treinos para liberar a próxima semana.</p>`;
+  return pode ? `<button class="btn azul" data-a="proxima" ${ocupado ? 'disabled' : ''}>${ocupado ? 'Montando, leva até 1 minuto...' : 'Montar a próxima semana'}</button>` : `<p class="mut peq" style="text-align:center">Marque como foi em pelo menos metade dos treinos para liberar a próxima semana.</p>${intacta() ? `<button class="btn claro" data-a="refazSemana" ${ocupado ? 'disabled' : ''}>${ocupado ? 'Montando, leva até 1 minuto...' : 'Refazer esta semana'}</button>` : ''}`;
 }
 function telaPlanilha() {
   const pl = G.plano, h = idxHoje(), ini = data(pl.inicio), tot = T.totalSemana(pl.semana);
@@ -357,7 +359,8 @@ const ACOES = {
   seguir: () => { const s = passos(G.perfil).find((x) => x.k === G.passo); if (s.s) G.perfil.consentiuEm = new Date().toISOString(); andar(1); },
   voltarfim: () => { if (G.plano) return ir('ajustes'); G.passo = 'modo'; ir('passo'); },
   liberado: () => { G.perfil.liberado = true; salvar(); desenhar(); },
-  montar: () => montar(G.plano), proxima: () => montar(G.plano),
+  refazSemana: () => { if (intacta()) montar((G.planos || []).find((x) => x.n === G.plano.n - 1), G.plano.inicio); },
+  montar: () => (intacta() ? ACOES.refazSemana() : montar(G.plano)), proxima: () => montar(G.plano),
   ir: (b) => ir(b.dataset.t), abrir: (b) => { dia = Number(b.dataset.i); ir('treino'); },
   como: (b) => { const s = G.plano.semana[dia]; s.como = b.dataset.v; if (s.como === 'nao') { delete s.dor; delete s.nota; } desenhar(); },
   dor: () => { const s = G.plano.semana[dia]; s.dor = !s.dor; desenhar(); },

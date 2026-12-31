@@ -6,5 +6,5 @@ Técnico de ciclismo e corrida com IA. Site estático + uma função na Vercel.
 - `api/planilha.js`: confere o login, conta o uso, pede a semana à IA e só aceita o que passa nas regras.
 - `firestore.rules`: precisa ser publicado no console do Firebase. Sem isso a IA fica desligada e o app usa a semana base.
 
-Testes: `npm test`. Variáveis: `ANTHROPIC_API_KEY`, `LIMITE_PLANILHAS` (padrão 4 por conta).
+Testes: `npm test`. Variáveis: `ANTHROPIC_API_KEY`, `LIMITE_PLANILHAS` (padrão 10 por conta, enquanto testamos).
 A versão antiga está na branch `versao-antiga`.

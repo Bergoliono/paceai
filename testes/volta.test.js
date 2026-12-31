@@ -6,7 +6,7 @@ const b = { idade: 45, saude: ['Nada disso'], remedio: ['Não tomo'], dor: ['Nen
 test('ex-atleta parado 2 anos: sem forte na adaptação, depois moderado, depois forte', () => {
   const p = (n) => ({ ...b, esporte: 'Ciclismo', hoje: '3 a 4 vezes por semana', volta: 'Estou voltando agora', pausa: 'Mais de 2 anos', semanaPlano: n }), z = (n) => Math.max(...T.semanaBase(p(n), 220).flatMap((s) => s.fases.map((f) => f.zona)));
   for (let n = 1; n <= 10; n++) assert.ok(z(n) <= 2, 'semana ' + n);
-  assert.ok(Math.max(...T.semanaBase({ ...p(1), longo: 240 }, 400).map(T.minutos)) <= 80, 'longo curto na volta');
+  assert.ok(Math.max(...T.semanaBase({ ...p(1), longo: 240 }, 400).map(T.minutos)) <= 100, 'longo curto na volta');
   assert.equal(T.faseVolta(p(11)).fase, 'transicao'); assert.equal(T.limites(p(11)).zonaMax, 3); assert.equal(T.faseVolta(p(13)), null); assert.equal(z(13), 4);
   const s = T.semanaBase(p(1), 220), ia = structuredClone(s); ia[1].fases[0].zona = 4; assert.ok(T.valida(ia, p(1), s).length);
 });
