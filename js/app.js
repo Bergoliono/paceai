@@ -28,6 +28,8 @@ const passos = (p) => {
     { k: 'prazo', t: 'prazo', q: 'Para quando?', a: 'Com a data da prova, a planilha é contada de trás para frente, com o descanso no lugar certo.', o: PRAZOS },
     { k: 'corpo', t: 'numeros', q: 'Seu corpo hoje', a: 'Dá para mudar depois, em Ajustes.', n: [['idade', 'Idade', 'anos', 18, 100], ['peso', 'Peso', 'kg', 30, 250], ['altura', 'Altura', 'cm', 120, 230]] },
     { k: 'hoje', q: 'Quanto você treina hoje?', a: 'Pense nos últimos 3 meses, em qualquer esporte.', o: ['Estou parado', '1 a 2 vezes por semana', '3 a 4 vezes por semana', '5 vezes ou mais'] },
+    p.hoje !== 'Estou parado' && { k: 'volta', q: 'Há quanto tempo treina sem parar?', a: 'Conte desde a última vez que ficou mais de 1 mês sem treinar.', o: ['Estou voltando agora', 'Menos de 1 mês', '1 a 3 meses', '3 a 6 meses', 'Mais de 6 meses'] },
+    (p.hoje === 'Estou parado' || (p.volta && p.volta !== 'Mais de 6 meses')) && { k: 'pausa', q: p.hoje === 'Estou parado' ? 'Há quanto tempo está parado?' : 'E antes, quanto tempo ficou parado?', a: 'Isso decide quando entra o primeiro treino forte.', o: ['Menos de 1 mês', '1 a 6 meses', '6 meses a 2 anos', 'Mais de 2 anos', 'É minha primeira vez'] },
     p.hoje !== 'Estou parado' && { k: 'treinos', t: 'treinos', q: 'Seus últimos 5 treinos', a: 'Pode ser aproximado. É daqui que sai a sua carga inicial.' },
     p.hoje !== 'Estou parado' && T.resumoTreinos(p) && { k: 'semanaNormal', q: 'Foram treinos normais para você?', a: 'Férias, doença ou prova mudam a conta.', o: ['Sim, é o meu normal', 'Não, treinei menos', 'Não, treinei mais'] },
     { k: 'base', q: bike ? 'Quanto pedala sem parar?' : 'Quanto corre sem parar?', a: 'Em ritmo confortável, dando para conversar.', o: bike ? ['Ainda não pedalo', 'Até 1 hora', 'Até 2 horas', 'Até 3 horas', 'Mais de 3 horas'] : ['Ainda não corro', 'Até 2 km', 'Até 5 km', 'Até 10 km', 'Mais de 10 km'] },
@@ -98,9 +100,10 @@ function telaResultado() {
   b.push(['', p.meta, `${p.idade} anos, ${p.peso} kg, ${p.altura} cm. Hoje: ${p.hoje.toLowerCase()}. Cabem ${p.dias} treinos de ${nTempo(p.tempo)}.`]);
   if (t.grave || t.cuidado) b.push(['alerta', 'Fale com seu médico antes', p.liberado ? 'Você disse que já tem a liberação. Pare e procure ajuda se sentir dor no peito, tontura ou falta de ar fora do normal.' : t.grave ? 'Pelo que você marcou, só monto a planilha depois da liberação médica.' : 'Peça a liberação dele para treinar. Até lá, sua planilha fica só com treinos leves.']);
   if (T.provaDe(p)) b.push(['info', 'Prova: ' + dataBR(p.prova).toLowerCase(), `${T.difDias(T.hojeISO(), p.prova) === 1 ? 'É amanhã' : `Faltam ${dias(T.difDias(T.hojeISO(), p.prova))}`}. Conto cada semana a partir desse dia, com ${semanas(T.semanasDescanso(p))} de descanso antes.`]);
+  const vo = T.faseVolta(p); if (vo) b.push(['', vo.fase === 'adaptacao' ? 'Primeiro, a base' : 'Voltando com calma', T.textoVolta(vo)]);
   if (pc) b.push(['escuro', 'O prazo está curto', `O mais seguro são umas ${pc.pede} semanas, e ${T.provaDe(p) ? 'até a prova dá ' + semanas(pc.tem) : 'você pediu ' + pc.tem}. Sugiro uma meta menor antes, ou ir sem pressa, só para completar.`]);
   if (lc) b.push(['', 'Falta tempo para o treino longo', `O maior treino que cabe na sua rotina tem ${lc.cabe} minutos. Para esta meta, o ideal é chegar perto de ${lc.pede}. Se conseguir um dia mais livre, aumente o treino longo em Ajustes.`]);
-  if ((p.antes || []).includes('Já fui atleta')) b.push(['', 'Sua história conta', 'O fôlego costuma voltar antes das articulações. Vou segurar o volume no começo.']);
+  if (!vo && (p.antes || []).includes('Já fui atleta')) b.push(['', 'Sua história conta', 'O fôlego costuma voltar antes das articulações. Vou segurar o volume no começo.']);
   if (m === 'esforco' && !p.modo.startsWith('Tempo')) b.push(['', 'Planilha por tempo e sensação', p.modo.startsWith('Bat') ? 'Você pediu por batimentos, mas seu remédio segura a frequência.' : p.esporte === 'Ciclismo' ? 'Para usar potência preciso do seu FTP. Quando souber, coloque em Ajustes.' : 'Para usar ritmo preciso do seu tempo nos 5 km. Quando souber, coloque em Ajustes.']);
   if (dor.length) b.push(['', 'Cuidado com: ' + dor.join(', ').toLowerCase(), 'A carga sobe devagar. Dor que piora ou não passa precisa de um profissional.']);
   return `<div class="topo"><button class="volta" data-a="voltarfim" aria-label="Voltar"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button></div><h1>Foi isto que entendi</h1>${b.map(([c, h, x]) => `<div class="card ${c}"><h2>${esc(h)}</h2><p class="peq">${esc(x)}</p></div>`).join('')}
@@ -124,9 +127,11 @@ const AVISOS = { email: 'Confirme seu e-mail para a IA personalizar a próxima. 
 async function montar(anterior) {
   if (ocupado) return; ocupado = true; desenhar();
   try {
+    G.perfil.semanaPlano = (anterior?.n || 0) + 1;
+    const maior = T.maiorRecente([...(G.planos || []), ...(anterior ? [anterior] : [])], G.perfil.treinos, T.hojeISO());
     const inicio = inicioPlano(anterior?.inicio), i = T.difDias(inicio, T.hojeISO()), desde = i > 0 && i < 7 && i > (G.perfil.prova && T.faseDa(G.perfil, inicio) === 'prova' ? 0 : 1) ? i : 0;
     if (!conta.confirmado) conta.confirmado = await D.confirmado().catch(() => false);
-    const r = await fetch('/api/planilha', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await D.chave() }, body: JSON.stringify({ perfil: G.perfil, inicio, desde, anterior: anterior && { semana: anterior.semana, ref: anterior.ref } }) });
+    const r = await fetch('/api/planilha', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await D.chave() }, body: JSON.stringify({ perfil: G.perfil, inicio, desde, maior, anterior: anterior && { semana: anterior.semana, ref: anterior.ref } }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { avisar({ entrar: 'Sua entrada expirou. Saia e entre de novo.', medico: 'Falta a liberação médica.', perfil: 'Falta preencher seus dados em Ajustes.' }[d.erro] || 'Não consegui montar agora. Tente de novo.'); return; }
     if (anterior) G.planos = [...(G.planos || []), anterior].slice(-12);
@@ -336,7 +341,7 @@ const ACOES = {
   op: (b) => {
     const p = G.perfil, s = passos(p).find((x) => x.k === G.passo), v = b.dataset.v;
     if (['saude', 'remedio'].includes(s.k)) delete p.liberado;
-    if (!s.v) { if (s.k === 'tipo' && p.tipo !== v) delete p.meta; if (s.k === 'prazo') delete p.prova; p[s.k] = v; return andar(1); }
+    if (!s.v) { if (s.k === 'tipo' && p.tipo !== v) delete p.meta; if (s.k === 'prazo') delete p.prova; if (s.k === 'hoje' && p.hoje !== v) { delete p.volta; delete p.pausa; } if (s.k === 'volta' && v === 'Mais de 6 meses') delete p.pausa; if (['hoje', 'volta', 'pausa'].includes(s.k)) p.semanaZero = G.plano?.n || 0; p[s.k] = v; return andar(1); }
     const a = p[s.k] || []; p[s.k] = a.includes(v) ? a.filter((x) => x !== v) : SOZINHAS.includes(v) ? [v] : [...a.filter((x) => !SOZINHAS.includes(x)), v]; desenhar();
   },
   semProva: () => { delete G.perfil.prova; delete G.perfil.kmProva; G.perfil.prazo = PRAZOS[0]; desenhar(); },

@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import * as T from '../js/treino.js';
+import { metodoPara } from './metodo.js';
 
 const PROJETO = 'pace-ai-coach', MODELO = 'claude-sonnet-5-6';
 const LIMITE = Number(process.env.LIMITE_PLANILHAS || 4);
@@ -30,9 +31,9 @@ const lim = (x, a, b) => Math.min(b, Math.max(a, x));
 const texto = (x, n = 80) => String(x ?? '').slice(0, n), lista = (l, n = 8) => (Array.isArray(l) ? l.slice(0, n).map((x) => texto(x)) : []);
 export function limpar(p = {}) {
   const o = {};
-  for (const k of ['esporte', 'tipo', 'motivo', 'meta', 'prazo', 'hoje', 'base', 'modo', 'semanaNormal']) o[k] = texto(p[k]);
+  for (const k of ['esporte', 'tipo', 'motivo', 'meta', 'prazo', 'hoje', 'base', 'modo', 'semanaNormal', 'volta', 'pausa']) o[k] = texto(p[k]);
   if (T.ehData(p.prova)) o.prova = p.prova;
-  for (const k of ['idade', 'peso', 'altura', 'fcrep', 'fcmax', 'ftp', 't5k', 'dias', 'tempo', 'longo', 'kmProva']) { const n = Number(String(p[k] ?? '').replace(',', '.')); if (Number.isFinite(n) && n > 0 && n < 1000) o[k] = n; }
+  for (const k of ['idade', 'peso', 'altura', 'fcrep', 'fcmax', 'ftp', 't5k', 'dias', 'tempo', 'longo', 'kmProva', 'semanaPlano', 'semanaZero']) { const n = Number(String(p[k] ?? '').replace(',', '.')); if (Number.isFinite(n) && n > 0 && n < 1000) o[k] = n; }
   for (const k of ['antes', 'saude', 'remedio', 'dor', 'onde', 'aparelho']) o[k] = lista(p[k]);
   o.treinos = (Array.isArray(p.treinos) ? p.treinos.slice(0, 5) : []).map((t) => ({ data: texto(t?.data, 10), km: num(t?.km), min: num(t?.min) }));
   o.historia = texto(p.historia, 1000);
@@ -53,6 +54,8 @@ Regras que não podem ser quebradas:
 - Respeite todos os números de "limites". Nunca ponha dois dias com zona 4 ou 5 seguidos.
 - O total de minutos pode ficar até 10% acima da semana base, nunca mais. Na dúvida, menos.
 - Se vier "prova", a semana inteira serve àquela data. Respeite a fase: em semana leve, descanso antes da prova, semana da prova ou recuperação, não passe do total da semana base nem acrescente treino forte. Mantenha iguais à semana base o dia da prova e os três dias antes dele.
+- Se vier "voltaDeParada", a semana é de volta: na fase adaptacao, só zonas 1 e 2 e nenhuma subida forte; na transicao, no máximo zona 3. Se vier "maiorSessaoMin", nenhuma corrida passa desse tempo.
+- Se a "historia" contar uma parada longa ou recente que as outras respostas não mostram, seja ainda mais cauteloso que a semana base.
 - Use a história da pessoa. Quem já foi atleta recupera o fôlego antes de tendões e articulações: não confunda passado com condição atual.
 - Repetições viram fases separadas (Tiro 1 de 4, Respira, Tiro 2 de 4...).
 - Não dê diagnóstico, não fale de remédio e não prometa resultado.
@@ -84,27 +87,28 @@ export default async function handler(req, res) {
       if (semana.some((s) => s.dor)) p.dor = [...p.dor.filter((x) => x !== 'Nenhuma'), 'Dor na última semana'];
       anterior = { motivo: px.motivo, treinos: semana.filter((s) => s.fases.length).map((s) => ({ dia: s.dia, nome: s.nome, minutos: T.minutos(s), minutosFeitos: T.feitoMin(s), km: s.feito?.km || undefined, como: s.como || 'não respondeu', dor: s.dor, nota: s.nota })) };
     }
+    const maior = Math.min(600, num2(req.body?.maior)), volta = T.faseVolta(p);
     const primeira = !anterior, fase = T.faseDa(p, inicio, primeira), desde = lim(Math.floor(num2(req.body?.desde)), 0, 6);
-    const base = T.semanaBase(p, ref, { inicio, desde, primeira }), comum = { ref: Math.round(ref), fase };
-    const segura = (aviso) => res.status(200).json({ ia: false, aviso, semana: base, resumo: T.resumoFase(fase, anterior), ...comum });
+    const base = T.semanaBase(p, ref, { inicio, desde, primeira, maior }), comum = { ref: Math.round(ref), fase };
+    const segura = (aviso) => res.status(200).json({ ia: false, aviso, semana: base, resumo: [volta && T.textoVolta(volta), T.resumoFase(fase, anterior)].filter(Boolean).join(' '), ...comum });
 
     if (!u.confirmado) return segura('email');
     const barrado = await contar(u);
     if (barrado) return segura(barrado);
 
     const { liberado, treinos, ...atleta } = p, falta = inicio && p.prova ? T.difDias(inicio, p.prova) : null;
-    const pedido = { atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: T.limites(p), prazoCurto: T.prazoCurto(p), prova: fase && { data: p.prova, km: T.kmProva(p) || undefined, diasDepoisDaSegunda: falta, semanasAteLa: Math.max(0, Math.floor(falta / 7)), fase: T.FASES[fase].join(': ') }, semanaAnterior: anterior, semanaBase: base };
+    const pedido = { voltaDeParada: volta && { ...volta, orientacao: T.textoVolta(volta) }, maiorSessaoMin: T.tetoCorrida(p, maior) || undefined, atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: T.limites(p), prazoCurto: T.prazoCurto(p), prova: fase && { data: p.prova, km: T.kmProva(p) || undefined, diasDepoisDaSegunda: falta, semanasAteLa: Math.max(0, Math.floor(falta / 7)), fase: T.FASES[fase].join(': ') }, semanaAnterior: anterior, semanaBase: base };
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', signal: AbortSignal.timeout(100000),
       headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: MODELO, max_tokens: 10000, system: SISTEMA, output_config: { effort: 'low', format: { type: 'json_schema', schema: FORMATO } }, messages: [{ role: 'user', content: JSON.stringify(pedido) }] })
+      body: JSON.stringify({ model: MODELO, max_tokens: 10000, system: SISTEMA + '\n\nSEU MÉTODO (siga; na dúvida, vale a regra mais cautelosa):\n' + metodoPara(p, volta), output_config: { effort: 'low', format: { type: 'json_schema', schema: FORMATO } }, messages: [{ role: 'user', content: JSON.stringify(pedido) }] })
     });
     const d = await r.json();
     if (!r.ok || d.stop_reason !== 'end_turn') { console.error('IA', r.status, d.error?.type, d.stop_reason); return segura('ia'); }
     console.log('uso', d.usage?.input_tokens, d.usage?.output_tokens);
     const o = JSON.parse(d.content.filter((b) => b.type === 'text').at(-1).text);
     if (o.semana?.length === 7) o.semana = T.travaProva(o.semana, base, p, inicio).map((s, i) => (i < desde ? base[i] : s));
-    const erros = T.valida(o.semana, p, base, inicio);
+    const erros = T.valida(o.semana, p, base, inicio, maior);
     if (erros.length) { console.warn('recusada', erros.join('; ')); return segura('conferencia'); }
     return res.status(200).json({ ia: true, semana: o.semana, resumo: texto(o.resumo, 900), ...comum });
   } catch (e) {
