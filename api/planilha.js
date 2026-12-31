@@ -32,7 +32,7 @@ export function limpar(p = {}) {
   const o = {};
   for (const k of ['esporte', 'tipo', 'motivo', 'meta', 'prazo', 'hoje', 'base', 'modo', 'semanaNormal']) o[k] = texto(p[k]);
   if (T.ehData(p.prova)) o.prova = p.prova;
-  for (const k of ['idade', 'peso', 'altura', 'fcrep', 'fcmax', 'ftp', 't5k', 'dias', 'tempo', 'kmProva']) { const n = Number(String(p[k] ?? '').replace(',', '.')); if (Number.isFinite(n) && n > 0 && n < 1000) o[k] = n; }
+  for (const k of ['idade', 'peso', 'altura', 'fcrep', 'fcmax', 'ftp', 't5k', 'dias', 'tempo', 'longo', 'kmProva']) { const n = Number(String(p[k] ?? '').replace(',', '.')); if (Number.isFinite(n) && n > 0 && n < 1000) o[k] = n; }
   for (const k of ['antes', 'saude', 'remedio', 'dor', 'onde', 'aparelho']) o[k] = lista(p[k]);
   o.treinos = (Array.isArray(p.treinos) ? p.treinos.slice(0, 5) : []).map((t) => ({ data: texto(t?.data, 10), km: num(t?.km), min: num(t?.min) }));
   o.historia = texto(p.historia, 1000);
@@ -76,11 +76,11 @@ export default async function handler(req, res) {
     const a = req.body?.anterior;
     if (Array.isArray(a?.semana) && a.semana.length === 7) {
       const semana = a.semana.map((s, i) => ({ dia: T.DIAS[i], nome: texto(s?.nome, 40), como: ['facil', 'ok', 'pesado', 'nao'].includes(s?.como) ? s.como : null, dor: s?.dor === true, nota: texto(s?.nota, 200), feito: s?.feito ? { seg: Math.min(43200, num2(s.feito.seg)), km: num2(s.feito.km) } : null, fases: (Array.isArray(s?.fases) ? s.fases.slice(0, 40) : []).map((f) => ({ nome: texto(f?.nome, 40), min: Math.min(300, Math.max(0, Number(f?.min) || 0)), zona: Number(f?.zona) || 1 })) }));
-      const l = T.limites(p), px = T.proximoVolume({ semana });
-      ref = Math.min(px.volume, l.dias * l.tempo * 1.15);
+      const px = T.proximoVolume({ semana });
+      ref = Math.min(px.volume, T.tetoSemana(p) * 1.15);
       // Numa semana leve o total cai de propósito: a próxima parte da carga cheia, não da reduzida.
       const cheia = num2(a.ref), total = T.totalSemana(semana);
-      if (cheia && total) ref = Math.min(cheia * lim(px.volume / total, 0.75, 1.08), l.dias * l.tempo * 1.15);
+      if (cheia && total) ref = Math.min(cheia * lim(px.volume / total, 0.75, 1.08), T.tetoSemana(p) * 1.15);
       if (semana.some((s) => s.dor)) p.dor = [...p.dor.filter((x) => x !== 'Nenhuma'), 'Dor na última semana'];
       anterior = { motivo: px.motivo, treinos: semana.filter((s) => s.fases.length).map((s) => ({ dia: s.dia, nome: s.nome, minutos: T.minutos(s), minutosFeitos: T.feitoMin(s), km: s.feito?.km || undefined, como: s.como || 'não respondeu', dor: s.dor, nota: s.nota })) };
     }

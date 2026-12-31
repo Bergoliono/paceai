@@ -115,7 +115,7 @@ export function caminho(p, inicio, primeira = false) {
 }
 // O maior treino que cabe na rotina basta para a prova?
 export function longoCurto(p) {
-  const pede = { 'Meia maratona': 90, Maratona: 150, 'Meu primeiro 100 km': 180, 'Trail de 12 km': 75, 'Trail de 21 km': 120, 'Trail de 50 km': 210 }[p.meta], cabe = limites(p).longo;
+  const pede = { 'Meia maratona': 90, Maratona: 150, 'Meu primeiro 100 km': 180, 'Trail de 12 km': 75, 'Trail de 21 km': 120, 'Trail de 50 km': 180 }[p.meta], cabe = limites(p).longo;
   return pede && cabe < pede ? { pede, cabe } : null;
 }
 
@@ -133,11 +133,13 @@ export function limites(p) {
   if (t.leve || (dor && p.esporte === 'Corrida')) duros = 0;
   else if (dor) duros = Math.min(duros, 1);
   if (dias <= 2) duros = Math.min(duros, 1);
-  return { dias, tempo, duros, zonaMax: t.leve ? 2 : duros === 0 ? 3 : n === 1 ? 4 : 5, longo: Math.round(tempo * (p.esporte === 'Ciclismo' ? 1.8 : 1.4)) };
+  return { dias, tempo, duros, zonaMax: t.leve ? 2 : duros === 0 ? 3 : n === 1 ? 4 : 5, longo: num(p.longo) ? lim(num(p.longo), tempo, p.esporte === 'Ciclismo' ? 300 : 180) : Math.round(tempo * (p.esporte === 'Ciclismo' ? 1.8 : 1.4)) };
 }
 
+// O máximo que cabe na rotina: os treinos normais mais o longo de sábado.
+export function tetoSemana(p) { const l = limites(p); return num(p.longo) ? (l.dias - 1) * l.tempo + l.longo : l.dias * l.tempo; }
 export function volumeInicial(p) {
-  const l = limites(p), n = nivel(p), teto = l.dias * l.tempo, r = resumoTreinos(p);
+  const l = limites(p), n = nivel(p), teto = tetoSemana(p), r = resumoTreinos(p);
   const usual = [60, 90, 180, 300][n] * (p.esporte === 'Ciclismo' ? 1.3 : 1);
   const atual = r && r.n >= 3 && p.semanaNormal !== 'Não, treinei menos' && r.semana ? (p.semanaNormal === 'Não, treinei mais' ? r.semana * 0.8 : r.semana) : usual;
   return Math.round(lim(atual * (n === 0 ? 1 : 1.05), l.dias * 20, teto) / 5) * 5;
@@ -172,7 +174,7 @@ export const ehDuro = (s) => (s.fases || []).some((f) => f.zona >= 4);
 
 export function semanaBase(p, volume = volumeInicial(p), { inicio, desde = 0, primeira = false } = {}) {
   const fase = faseDa(p, inicio, primeira);
-  const l = limites(p), dias = QUAIS[l.dias], pesos = dias.map((d) => (d === 5 ? 1.5 : d === 6 || d === 0 ? 0.75 : 1)), soma = pesos.reduce((a, b) => a + b, 0);
+  const l = limites(p), dias = QUAIS[l.dias], pesos = dias.map((d) => (d === 5 ? (num(p.longo) ? lim(l.longo / l.tempo, 1.2, p.esporte === 'Ciclismo' ? 3 : 2.2) : 1.5) : d === 6 || d === 0 ? 0.75 : 1)), soma = pesos.reduce((a, b) => a + b, 0);
   if (fase) return DIAS.map((dia, d) => {
     const falta = difDias(maisDias(inicio, d), p.prova), i = dias.indexOf(d), n = nivel(p), descansa = (porque) => ({ dia, nome: 'Descanso', fases: [], porque });
     if (falta === 0) return { dia, nome: 'Dia da prova', prova: true, fases: [], porque: 'Você já fez o trabalho. Hoje é só aproveitar.' };
@@ -195,6 +197,21 @@ export function semanaBase(p, volume = volumeInicial(p), { inicio, desde = 0, pr
     const tipo = longo ? 'longo' : d === 1 && l.duros >= 1 && min >= 35 ? 'limiar' : d === 3 && l.duros >= 2 && min >= 35 ? (n >= 2 ? 'tiros' : 'leve') : d === 6 || d === 0 ? 'solto' : 'leve';
     return { dia, ...sessao(tipo, min, p) };
   });
+}
+
+// ---------- teste para acertar as faixas
+export const podeTestar = (p) => nivel(p) >= 1 && limites(p).duros >= 1 && limites(p).tempo >= 45;
+export function sessaoTeste(p) {
+  const bike = p.esporte === 'Ciclismo';
+  return { teste: true, nome: bike ? 'Teste de 20 minutos' : 'Teste de 5 km', fases: [{ nome: 'Aquecimento', min: bike ? 15 : 10, zona: 2 }, { nome: bike ? 'Teste' : 'Teste: 5 km', min: bike ? 20 : lim(Math.round(num(p.t5k)) || 30, 15, 45), zona: 4 }, { nome: 'Volta à calma', min: 10, zona: 1 }],
+    porque: bike ? 'O máximo que você segura por igual em 20 minutos. Comece um pouco abaixo do que acha que aguenta.' : 'O mais rápido que você consegue nos 5 km, com ritmo parecido do começo ao fim.' };
+}
+// 95% da média de 20 minutos é a estimativa mais usada do FTP.
+export const ftpDoTeste = (w) => Math.round(w * 0.95);
+// Dia para o teste: troca o próximo treino forte, longe da prova.
+export function diaDoTeste(plano, p, hoje) {
+  if (!podeTestar(p) || ['descanso', 'prova', 'volta'].includes(plano.fase)) return -1;
+  return plano.semana.findIndex((s, i) => i >= Math.max(0, hoje) && ehDuro(s) && !s.como && !s.teste && (!provaDe(p) || difDias(maisDias(plano.inicio, i), p.prova) > 10));
 }
 
 // Confere a planilha que veio da IA. Fora dos limites, não passa.
