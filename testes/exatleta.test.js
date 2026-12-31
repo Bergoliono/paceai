@@ -14,14 +14,18 @@ export function simula(p, inicio, n) {
   }
   return l;
 }
-test('ex-atleta parado, com tempo de sobra: treino de verdade desde a semana 1', () => {
+test('ex-atleta com tempo de sobra: base de verdade, 6 dias, horas leves, depois subida', () => {
   const l = simula(p, '2027-01-04', 13), a = l[0];
   if (process.env.VER) console.log(l.map((x, i) => `${i + 1} ${x.fase} ${x.min} = ${x.total} z${x.z}`).join('\n'));
-  assert.ok(a.min.filter(Boolean).every((m) => m >= 45) && a.min[5] === 90 && a.total >= 270 && a.total <= 330 && a.z <= 2, JSON.stringify(a));
-  assert.ok(Math.max(...l.map((x) => x.min[5])) >= 210, 'o longo chega perto do que a prova pede');
-  for (let i = 0; i < 6; i++) assert.ok(l[i].z <= 2); assert.ok(l[6].z === 3 && l[10].z === 3);
-  assert.ok(l[11].total < l[10].total * 0.8);
+  assert.ok(a.min.filter(Boolean).length === 6 && a.min.filter(Boolean).every((m) => m >= 60) && a.total >= 420 && a.total <= 510 && a.z <= 2, JSON.stringify(a));
+  for (let i = 0; i < 5; i++) assert.ok(l[i].z <= 2); assert.ok(l[6].z === 3 && l[10].z === 4);
+  for (let i = 1; i < 11; i++) assert.ok(l[i].total <= l[i - 1].total * 1.35, 'salto na semana ' + (i + 1));
+  assert.ok(l[4].total >= 580 && Math.max(...l.map((x) => x.min[5])) >= 230); assert.ok(l[12].total < l[10].total * 0.45);
   assert.ok(T.prazoCurto(p, '2026-12-31'));
+  const v = T.previsao(p, { n: 1, inicio: '2027-01-04', ref: T.volumeInicial(p), semana: T.semanaBase(p, undefined, { inicio: '2027-01-04', primeira: true }) }); assert.deepEqual(v.map((x) => x.total), l.map((x) => x.total));
+});
+test('quem só fez provas, tem dor ou cuidado médico não recebe a carga de ex-atleta', () => {
+  for (const x of [{ antes: ['Já fiz provas'] }, { dor: ['Joelho'] }, { saude: ['Pressão alta'], liberado: true }, { base: 'Até 1 hora' }, { idade: 66 }]) assert.ok(T.totalSemana(T.semanaBase({ ...p, prova: undefined, ...x })) <= 330, JSON.stringify(x));
 });
 test('ninguém recebe pedal picado; iniciante e caso médico continuam leves', () => {
   for (const hoje of ['Estou parado', '1 a 2 vezes por semana', '3 a 4 vezes por semana']) for (const base of ['Ainda não pedalo', 'Até 1 hora', 'Até 3 horas']) for (const dias of [2, 4, 6]) for (const tempo of [30, 60, 120]) {

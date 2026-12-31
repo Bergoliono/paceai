@@ -58,6 +58,7 @@ Regras que não podem ser quebradas:
 - Se vier "voltaDeParada", a semana é de volta: na fase adaptacao, só zonas 1 e 2 e nenhuma subida forte; na transicao, no máximo zona 3. Se vier "maiorSessaoMin", nenhuma corrida passa desse tempo.
 - Se a "historia" contar uma parada longa ou recente que as outras respostas não mostram, seja ainda mais cauteloso que a semana base.
 - Se a semana usa bem menos tempo do que a pessoa tem em "disponivel", explique no resumo, em uma frase, por que começa assim e que vai crescer.
+- Se vier "exAtleta", a semana base é uma base clássica de ciclista: muitas horas leves, 6 dias, um descanso. Mantenha o número de dias e o total de minutos da semana base (no mínimo 95%). Fale de igual para igual, sem tratar como iniciante.
 - Use a história da pessoa. Quem já foi atleta recupera o fôlego antes de tendões e articulações: não confunda passado com condição atual.
 - "marcaQuando" diz de quando é o ftp ou o tempo de 5 km. Se não for dos últimos 2 meses, trate como passado: não cite como capacidade atual nem como alvo.
 - Repetições viram fases separadas (Tiro 1 de 4, Respira, Tiro 2 de 4...).
@@ -100,7 +101,7 @@ export default async function handler(req, res) {
     if (barrado) return segura(barrado);
 
     const { liberado, treinos, ...atleta } = p, falta = inicio && p.prova ? T.difDias(inicio, p.prova) : null;
-    const pedido = { voltaDeParada: volta && { ...volta, orientacao: T.textoVolta(volta) }, maiorSessaoMin: T.tetoCorrida(p, maior) || undefined, atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: { ...T.limites(p), minimoPorTreino: T.minSessao(p) }, disponivel: { dias: p.dias, minutosPorDia: p.tempo, minutosTreinoLongo: p.longo }, prazoCurto: T.prazoCurto(p), prova: fase && { data: p.prova, km: T.kmProva(p) || undefined, diasDepoisDaSegunda: falta, semanasAteLa: Math.max(0, Math.floor(falta / 7)), fase: T.FASES[fase].join(': ') }, semanaAnterior: anterior, semanaBase: base };
+    const pedido = { exAtleta: T.exAtleta(p) || undefined, voltaDeParada: volta && { ...volta, orientacao: T.textoVolta(volta) }, maiorSessaoMin: T.tetoCorrida(p, maior) || undefined, atleta: { ...atleta, ultimosTreinos: treinos.filter((t) => t.km && t.min) }, limites: { ...T.limites(p), minimoPorTreino: T.minSessao(p) }, disponivel: { dias: p.dias, minutosPorDia: p.tempo, minutosTreinoLongo: p.longo }, prazoCurto: T.prazoCurto(p), prova: fase && { data: p.prova, km: T.kmProva(p) || undefined, diasDepoisDaSegunda: falta, semanasAteLa: Math.max(0, Math.floor(falta / 7)), fase: T.FASES[fase].join(': ') }, semanaAnterior: anterior, semanaBase: base };
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', signal: AbortSignal.timeout(100000),
       headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
