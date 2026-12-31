@@ -33,8 +33,8 @@ const passos = (p) => {
     p.hoje !== 'Estou parado' && { k: 'treinos', t: 'treinos', q: 'Seus últimos 5 treinos', a: 'Pode ser aproximado. É daqui que sai a sua carga inicial.' },
     p.hoje !== 'Estou parado' && T.resumoTreinos(p) && { k: 'semanaNormal', q: 'Foram treinos normais para você?', a: 'Férias, doença ou prova mudam a conta.', o: ['Sim, é o meu normal', 'Não, treinei menos', 'Não, treinei mais'] },
     { k: 'base', q: bike ? 'Quanto pedala sem parar?' : 'Quanto corre sem parar?', a: 'Em ritmo confortável, dando para conversar.', o: bike ? ['Ainda não pedalo', 'Até 1 hora', 'Até 2 horas', 'Até 3 horas', 'Mais de 3 horas'] : ['Ainda não corro', 'Até 2 km', 'Até 5 km', 'Até 10 km', 'Mais de 10 km'] },
-    bike ? { k: 'marca', t: 'numeros', livre: true, q: 'Sabe o seu FTP?', a: 'É a potência que você segura por cerca de 1 hora. Se não souber, pule.', n: [['ftp', 'FTP', 'W', 50, 500]] }
-      : { k: 'marca', t: 'numeros', livre: true, q: 'Seu tempo nos 5 km?', a: 'Do último ano, em minutos. Se não souber, pule.', n: [['t5k', '5 km em', 'min', 12, 80]] },
+    bike ? { k: 'marca', t: 'numeros', livre: true, quando: true, q: 'Sabe o seu FTP?', a: 'É a potência que você segura por cerca de 1 hora. Vale o de hoje ou o que você já teve. Se não souber, pule.', n: [['ftp', 'FTP', 'W', 50, 500]] }
+      : { k: 'marca', t: 'numeros', livre: true, quando: true, q: 'Seu tempo nos 5 km?', a: 'Em minutos. Vale o de hoje ou o que você já fez. Se não souber, pule.', n: [['t5k', '5 km em', 'min', 12, 80]] },
     { k: 'antes', v: true, q: 'Qual é a sua bagagem?', a: 'Vale qualquer esporte, mesmo que faça tempo.', o: ['Nunca treinei', 'Treinei por conta própria', 'Tive treinador ou planilha', 'Já fiz provas', 'Já fui atleta'] },
     { k: 'historia', t: 'historia', livre: true, q: 'Me fale de você', a: 'O que treinou, por quanto tempo, que provas fez e o que espera agora.' },
     { k: 'saude', v: true, s: true, q: 'Você tem algo disto?', a: 'Marque tudo que vale para você.', o: ['Pressão alta', 'Problema no coração', 'Dor no peito ou desmaio no esforço', 'Diabetes', 'Asma ou falta de ar', 'Gravidez ou pós-parto', nada] },
@@ -67,19 +67,25 @@ const nTempo = (m) => (m < 60 ? m + ' min' : m % 60 ? Math.floor(m / 60) + 'h30'
 const valor = (x) => { const n = Number(String(x ?? '').replace(',', '.')); return n || 0; };
 const okNum = (p, s) => s.n.every(([k, , , a, b]) => (s.livre && !p[k]) || (valor(p[k]) >= a && valor(p[k]) <= b));
 function completo(p, s) {
-  if (s.t === 'numeros') return okNum(p, s);
+  if (s.t === 'numeros') return okNum(p, s) && (!s.quando || !p[s.n[0][0]] || T.QUANDO.includes(p.marcaQuando));
   if (s.t === 'rotina') return p.dias && p.tempo && p.longo;
   if (s.t === 'prazo') return p.prova ? okProva(p.prova) : PRAZOS.includes(p.prazo);
   if (s.t) return true;
   return s.v ? (p[s.k] || []).length > 0 : s.o.includes(p[s.k]);
 }
 function campoNum(p, [k, nome, un]) { return `<label class="campo">${nome}<span><input inputmode="decimal" autocomplete="off" data-n="${k}" value="${esc(p[k])}">${un}</span></label>`; }
+function notaQuando(p) {
+  const i = T.QUANDO.indexOf(p.marcaQuando), bike = p.esporte === 'Ciclismo';
+  if (i === 1) return bike ? `Vou usar ${T.marcaAtual(p, 'ftp')} W por segurança, até você fazer um teste.` : 'Vou usar um ritmo um pouco mais leve, até você fazer um teste.';
+  if (i > 1) return 'Fica como sua história. Não vira alvo de treino: você começa pela sensação ou pelos batimentos, e o teste aparece em Ajustes quando a base estiver pronta.';
+  return '';
+}
 function telaPasso() {
   const p = G.perfil, l = passos(p), i = Math.max(0, l.findIndex((x) => x.k === G.passo)), s = l[i];
   let c = '';
   if (s.o) c = `<div class="ops">${s.o.map((o) => `<button data-a="op" data-v="${esc(o)}" aria-pressed="${s.v ? (p[s.k] || []).includes(o) : p[s.k] === o}">${esc(o)}</button>`).join('')}</div>`;
   if (s.t === 'prazo') c = `<div class="pilha">${campoProva(p)}</div><h2 style="margin-top:14px">Ainda sem data certa?</h2>${c}`;
-  if (s.t === 'numeros') c = `<div class="pilha">${s.n.map((n) => campoNum(p, n)).join('')}</div>`;
+  if (s.t === 'numeros') c = `<div class="pilha">${s.n.map((n) => campoNum(p, n)).join('')}</div>${s.quando ? `<div id="quando" ${p[s.n[0][0]] ? '' : 'hidden'}><h2 style="margin:14px 0 8px">De quando é?</h2><div class="ops">${T.QUANDO.map((o) => `<button data-a="quando" data-v="${o}" aria-pressed="${p.marcaQuando === o}">${o}</button>`).join('')}</div><p class="mut peq" id="nota-quando" style="margin-top:10px">${notaQuando(p)}</p></div>` : ''}`;
   if (s.t === 'historia') c = `<textarea class="texto" style="min-height:300px" maxlength="1000" data-t="historia" aria-label="Sua história" placeholder="Ex.: pedalei na estrada por 10 anos e competi. Depois corri provas de trilha. Hoje quero voltar sem me machucar.">${esc(p.historia)}</textarea><p class="mut peq" id="conta" style="text-align:right">${(p.historia || '').length} de 1000 letras</p>`;
   if (s.t === 'treinos') c = `<div class="tr cab"><span>Data</span><span>km</span><span>minutos</span></div><div class="pilha">${p.treinos.map((t, j) => `<div class="tr"><input type="date" aria-label="Data do treino ${j + 1}" data-tr="${j},data" value="${esc(t.data)}"><input inputmode="decimal" aria-label="Km do treino ${j + 1}" placeholder="0" data-tr="${j},km" value="${esc(t.km)}"><input inputmode="numeric" aria-label="Minutos do treino ${j + 1}" placeholder="0" data-tr="${j},min" value="${esc(t.min)}"></div>`).join('')}</div><div class="card info" id="soma">${soma(p)}</div>`;
   if (s.t === 'rotina') c = `<h2>Treinos por semana</h2><div class="quad">${[2, 3, 4, 5, 6].map((n) => `<button data-a="rot" data-k="dias" data-v="${n}" aria-pressed="${p.dias === n}">${n}</button>`).join('')}</div><h2 style="margin-top:12px">Tempo por treino</h2><div class="quad">${TEMPOS.map((n) => `<button data-a="rot" data-k="tempo" data-v="${n}" aria-pressed="${p.tempo === n}">${nTempo(n)}</button>`).join('')}</div><h2 style="margin-top:12px">Treino longo, no sábado</h2><div class="quad">${LONGOS(p).map((n) => `<button data-a="rot" data-k="longo" data-v="${n}" aria-pressed="${p.longo === n}">${nTempo(n)}</button>`).join('')}</div><p class="mut peq">É o máximo que cabe. A planilha chega lá aos poucos.</p>`;
@@ -104,7 +110,7 @@ function telaResultado() {
   if (pc) b.push(['escuro', 'O prazo está curto', `O mais seguro são umas ${pc.pede} semanas, e ${T.provaDe(p) ? 'até a prova dá ' + semanas(pc.tem) : 'você pediu ' + pc.tem}. Sugiro uma meta menor antes, ou ir sem pressa, só para completar.`]);
   if (lc) b.push(['', 'Falta tempo para o treino longo', `O maior treino que cabe na sua rotina tem ${lc.cabe} minutos. Para esta meta, o ideal é chegar perto de ${lc.pede}. Se conseguir um dia mais livre, aumente o treino longo em Ajustes.`]);
   if (!vo && (p.antes || []).includes('Já fui atleta')) b.push(['', 'Sua história conta', 'O fôlego costuma voltar antes das articulações. Vou segurar o volume no começo.']);
-  if (m === 'esforco' && !p.modo.startsWith('Tempo')) b.push(['', 'Planilha por tempo e sensação', p.modo.startsWith('Bat') ? 'Você pediu por batimentos, mas seu remédio segura a frequência.' : p.esporte === 'Ciclismo' ? 'Para usar potência preciso do seu FTP. Quando souber, coloque em Ajustes.' : 'Para usar ritmo preciso do seu tempo nos 5 km. Quando souber, coloque em Ajustes.']);
+  if (m === 'esforco' && !p.modo.startsWith('Tempo')) b.push(['', 'Planilha por tempo e sensação', p.modo.startsWith('Bat') ? 'Você pediu por batimentos, mas seu remédio segura a frequência.' : T.QUANDO.indexOf(p.marcaQuando) > 1 ? 'Sua marca é antiga e seria um alvo errado hoje. Começo pela sensação, e o teste para acertar suas faixas aparece em Ajustes quando a base estiver pronta.' : p.esporte === 'Ciclismo' ? 'Para usar potência preciso do seu FTP. Quando souber, coloque em Ajustes.' : 'Para usar ritmo preciso do seu tempo nos 5 km. Quando souber, coloque em Ajustes.']);
   if (dor.length) b.push(['', 'Cuidado com: ' + dor.join(', ').toLowerCase(), 'A carga sobe devagar. Dor que piora ou não passa precisa de um profissional.']);
   return `<div class="topo"><button class="volta" data-a="voltarfim" aria-label="Voltar"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button></div><h1>Foi isto que entendi</h1>${b.map(([c, h, x]) => `<div class="card ${c}"><h2>${esc(h)}</h2><p class="peq">${esc(x)}</p></div>`).join('')}
 <div class="fim"><p class="mut peq" style="text-align:center">Este app orienta treinos e não substitui médico nem profissional de Educação Física.</p>${(t.grave || t.cuidado) && !p.liberado ? '<button class="btn claro" data-a="liberado">Já tenho liberação médica</button>' : ''}${t.bloqueado ? '' : `<button class="btn" data-a="montar" ${ocupado ? 'disabled' : ''}>${ocupado ? 'Montando, leva até 1 minuto...' : 'Montar minha planilha'}</button>`}</div>`;
@@ -294,7 +300,7 @@ function campoTeste(s) {
 function telaAjustes() {
   const p = G.perfil, bike = p.esporte === 'Ciclismo', l = passos(p), o = (k) => l.find((x) => x.k === k).o;
   return `<h1>Ajustes</h1><p class="mut">${esc(conta.email)}</p>${conta.confirmado ? '' : '<div class="card info"><h2>Confirme seu e-mail</h2><p class="peq">A IA só personaliza a planilha depois disso. Veja também o spam.</p><button class="link" data-a="reenviar">Enviar o link de novo</button></div>'}
-<h2 style="margin-top:8px">Seu corpo</h2><div class="pilha">${[['peso', 'Peso', 'kg'], ['altura', 'Altura', 'cm'], ['idade', 'Idade', 'anos'], ['fcrep', 'Batimento em repouso', 'bpm'], ['fcmax', 'Batimento máximo medido', 'bpm'], bike ? ['ftp', 'FTP', 'W'] : ['t5k', '5 km em', 'min']].map((n) => campoNum(p, n)).join('')}</div>
+<h2 style="margin-top:8px">Seu corpo</h2><div class="pilha">${[['peso', 'Peso', 'kg'], ['altura', 'Altura', 'cm'], ['idade', 'Idade', 'anos'], ['fcrep', 'Batimento em repouso', 'bpm'], ['fcmax', 'Batimento máximo medido', 'bpm'], bike ? ['ftp', 'FTP', 'W'] : ['t5k', '5 km em', 'min']].map((n) => campoNum(p, n)).join('')}${p.ftp || p.t5k ? sel('marcaQuando', bike ? 'FTP medido' : '5 km feito', T.QUANDO) : ''}</div>
 <div id="faixas">${faixas()}</div>${cartaoTeste()}
 <h2 style="margin-top:8px">Seu treino</h2><div class="pilha">${sel('tipo', 'Tipo', o('tipo'))}${sel('meta', 'Objetivo', o('meta'))}${campoProva(p)}${p.prova ? '<button class="link" data-a="semProva">Tirar a data da prova</button>' : sel('prazo', 'Prazo', o('prazo'))}${sel('modo', 'Planilha por', MODOS(p))}${sel('dias', 'Treinos por semana', [2, 3, 4, 5, 6])}${sel('tempo', 'Tempo por treino', TEMPOS, nTempo)}${sel('longo', 'Treino longo', p.longo ? LONGOS(p) : ['', ...LONGOS(p)], (x) => (x ? nTempo(x) : 'Escolher'))}</div>
 <h2 style="margin-top:8px">Sobre você</h2><textarea class="texto" maxlength="1000" data-t="historia" aria-label="Sua história">${esc(p.historia)}</textarea>
@@ -337,7 +343,7 @@ const ACOES = {
   google: () => D.entrarGoogle().catch(erro),
   modo: () => { modoLogin = modoLogin === 'criar' ? 'entrar' : 'criar'; desenhar(); },
   senha: () => { const e = $app.querySelector('[name=e]').value.trim(); if (!e) return avisar('Escreva seu e-mail acima e toque de novo.'); D.novaSenha(e).then(() => avisar('Se houver conta, o link chega no seu e-mail.')).catch(erro); },
-  esporte: (b) => { const v = b.dataset.v, p = G.perfil; if (p.esporte !== v) for (const k of ['tipo', 'meta', 'prova', 'kmProva', 'prazo', 'base', 'ftp', 't5k', 'dor', 'onde', 'aparelho', 'modo', 'longo']) delete p[k]; p.esporte = v; G.passo = 'tipo'; salvar(); ir('passo'); },
+  esporte: (b) => { const v = b.dataset.v, p = G.perfil; if (p.esporte !== v) for (const k of ['tipo', 'meta', 'prova', 'kmProva', 'prazo', 'base', 'ftp', 't5k', 'marcaQuando', 'dor', 'onde', 'aparelho', 'modo', 'longo']) delete p[k]; p.esporte = v; G.passo = 'tipo'; salvar(); ir('passo'); },
   op: (b) => {
     const p = G.perfil, s = passos(p).find((x) => x.k === G.passo), v = b.dataset.v;
     if (['saude', 'remedio'].includes(s.k)) delete p.liberado;
@@ -345,8 +351,9 @@ const ACOES = {
     const a = p[s.k] || []; p[s.k] = a.includes(v) ? a.filter((x) => x !== v) : SOZINHAS.includes(v) ? [v] : [...a.filter((x) => !SOZINHAS.includes(x)), v]; desenhar();
   },
   semProva: () => { delete G.perfil.prova; delete G.perfil.kmProva; G.perfil.prazo = PRAZOS[0]; desenhar(); },
+  quando: (b) => { G.perfil.marcaQuando = b.dataset.v; desenhar(); },
   rot: (b) => { G.perfil[b.dataset.k] = Number(b.dataset.v); desenhar(); },
-  voltar: () => andar(-1), pular: () => { const s = passos(G.perfil).find((x) => x.k === G.passo); (s.n || []).forEach(([k]) => delete G.perfil[k]); andar(1); },
+  voltar: () => andar(-1), pular: () => { const s = passos(G.perfil).find((x) => x.k === G.passo); (s.n || []).forEach(([k]) => delete G.perfil[k]); if (s.quando) delete G.perfil.marcaQuando; andar(1); },
   seguir: () => { const s = passos(G.perfil).find((x) => x.k === G.passo); if (s.s) G.perfil.consentiuEm = new Date().toISOString(); andar(1); },
   voltarfim: () => { if (G.plano) return ir('ajustes'); G.passo = 'modo'; ir('passo'); },
   liberado: () => { G.perfil.liberado = true; salvar(); desenhar(); },
@@ -359,7 +366,7 @@ const ACOES = {
     const s = G.plano.semana[dia], p = G.perfil, bike = p.esporte === 'Ciclismo', r = valor(s.resultado);
     if (s.teste && s.resultado && s.como !== 'nao') {
       if (bike ? r < 50 || r > 600 : r < 12 || r > 80) return avisar(bike ? 'Confira a média de watts.' : 'Confira o tempo, em minutos.');
-      if (bike) p.ftp = T.ftpDoTeste(r); else p.t5k = r;
+      if (bike) p.ftp = T.ftpDoTeste(r); else p.t5k = r; p.marcaQuando = T.QUANDO[0];
       if (await salvar()) { avisar(bike ? `Seu FTP estimado é ${p.ftp} W. Já ajustei suas faixas.` : 'Já ajustei suas faixas de ritmo.'); ir('planilha'); } return;
     }
     if (await salvar()) { avisar('Anotado. Isso entra na sua próxima semana.'); ir('planilha'); }
@@ -383,6 +390,7 @@ $app.addEventListener('input', (e) => {
   if (d.r) G.plano.semana[dia].resultado = e.target.value.replace(/[^\d.,]/g, '');
   if (d.t === 'nota') G.plano.semana[dia].nota = e.target.value.slice(0, 200);
   if (d.tr) { const [i, k] = d.tr.split(','); p.treinos[i][k] = e.target.value; const s = document.getElementById('soma'); if (s) s.innerHTML = soma(p); }
+  if (tela === 'passo' && d.n) { const q = document.getElementById('quando'); if (q) { q.hidden = !p[d.n]; document.getElementById('nota-quando').textContent = notaQuando(p); } }
   if (tela === 'passo') { const s = passos(p).find((x) => x.k === G.passo), b = $app.querySelector('[data-a=seguir]'); if (b) b.disabled = !completo(p, s); }
 });
 $app.addEventListener('change', (e) => { const k = e.target.dataset.s; if (!k) return; const v = e.target.value; G.perfil[k] = ['dias', 'tempo', 'longo'].includes(k) ? Number(v) : v; if (k === 'tipo') { G.perfil.meta = passos(G.perfil).find((x) => x.k === 'meta').o[0]; desenhar(); } if (k === 'meta') desenhar(); });

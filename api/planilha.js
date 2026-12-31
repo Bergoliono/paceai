@@ -31,7 +31,7 @@ const lim = (x, a, b) => Math.min(b, Math.max(a, x));
 const texto = (x, n = 80) => String(x ?? '').slice(0, n), lista = (l, n = 8) => (Array.isArray(l) ? l.slice(0, n).map((x) => texto(x)) : []);
 export function limpar(p = {}) {
   const o = {};
-  for (const k of ['esporte', 'tipo', 'motivo', 'meta', 'prazo', 'hoje', 'base', 'modo', 'semanaNormal', 'volta', 'pausa']) o[k] = texto(p[k]);
+  for (const k of ['esporte', 'tipo', 'motivo', 'meta', 'prazo', 'hoje', 'base', 'modo', 'semanaNormal', 'volta', 'pausa', 'marcaQuando']) o[k] = texto(p[k]);
   if (T.ehData(p.prova)) o.prova = p.prova;
   for (const k of ['idade', 'peso', 'altura', 'fcrep', 'fcmax', 'ftp', 't5k', 'dias', 'tempo', 'longo', 'kmProva', 'semanaPlano', 'semanaZero']) { const n = Number(String(p[k] ?? '').replace(',', '.')); if (Number.isFinite(n) && n > 0 && n < 1000) o[k] = n; }
   for (const k of ['antes', 'saude', 'remedio', 'dor', 'onde', 'aparelho']) o[k] = lista(p[k]);
@@ -57,6 +57,7 @@ Regras que não podem ser quebradas:
 - Se vier "voltaDeParada", a semana é de volta: na fase adaptacao, só zonas 1 e 2 e nenhuma subida forte; na transicao, no máximo zona 3. Se vier "maiorSessaoMin", nenhuma corrida passa desse tempo.
 - Se a "historia" contar uma parada longa ou recente que as outras respostas não mostram, seja ainda mais cauteloso que a semana base.
 - Use a história da pessoa. Quem já foi atleta recupera o fôlego antes de tendões e articulações: não confunda passado com condição atual.
+- "marcaQuando" diz de quando é o ftp ou o tempo de 5 km. Se não for dos últimos 2 meses, trate como passado: não cite como capacidade atual nem como alvo.
 - Repetições viram fases separadas (Tiro 1 de 4, Respira, Tiro 2 de 4...).
 - Não dê diagnóstico, não fale de remédio e não prometa resultado.
 Como escrever: português do Brasil simples, sem sigla e sem jargão, frases curtas. Nome do treino com até 28 letras. "porque" com uma ou duas frases, ligado à meta da pessoa. "resumo" com duas a quatro frases, falando com a pessoa, dizendo o que você levou em conta da história dela e o foco da semana.

@@ -34,21 +34,27 @@ const RITMO = [[1.4, 1.55], [1.25, 1.4], [1.12, 1.22], [1.04, 1.1], [0.97, 1.02]
 const SENTIR = ['Bem solto, respirando pelo nariz', 'Leve, dá para conversar', 'Moderado, fala em frases curtas', 'Forte, só palavras soltas', 'Muito forte, não dá para falar'];
 export const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 
+// Marca antiga é história, não alvo de hoje. De 2 a 12 meses entra com desconto; mais velha não vira faixa de treino.
+export const QUANDO = ['Últimos 2 meses', '2 a 12 meses atrás', '1 a 3 anos atrás', 'Mais de 3 anos atrás'];
+export function marcaAtual(p, k) {
+  const v = num(p[k]), q = QUANDO.indexOf(p.marcaQuando);
+  return !v || q > 1 ? 0 : q === 1 ? (k === 'ftp' ? Math.round(v * 0.9) : Math.round(v * 1.05 * 10) / 10) : v;
+}
 // Como a pessoa vai seguir a planilha de verdade (o pedido dela pode não ser possível).
 export function modoReal(p) {
   const m = p.modo || '';
-  if (m.startsWith('Potência') && num(p.ftp)) return 'potencia';
+  if (m.startsWith('Potência') && marcaAtual(p, 'ftp')) return 'potencia';
   if (m.startsWith('Batimentos') && !tem(p.remedio, 'Betabloqueador')) return 'fc';
-  if (m.startsWith('Ritmo') && num(p.t5k)) return 'ritmo';
+  if (m.startsWith('Ritmo') && marcaAtual(p, 't5k')) return 'ritmo';
   return 'esforco';
 }
 export function alvo(z, p, esporte = p.esporte) {
   let m = modoReal(p);
   if (esporte !== p.esporte && m !== 'fc') m = 'esforco';
   const i = lim(z, 1, 5) - 1;
-  if (m === 'potencia') { const [a, b] = FTP[i], f = num(p.ftp); return i ? `${Math.round(f * a)} a ${Math.round(f * b)} W` : `até ${Math.round(f * b)} W`; }
+  if (m === 'potencia') { const [a, b] = FTP[i], f = marcaAtual(p, 'ftp'); return i ? `${Math.round(f * a)} a ${Math.round(f * b)} W` : `até ${Math.round(f * b)} W`; }
   if (m === 'fc') { const q = zonasFC(p)[i]; return `${q.de} a ${q.ate} bpm`; }
-  if (m === 'ritmo') { const s = num(p.t5k) * 60 / 5, [a, b] = RITMO[i]; return `${mmss(s * a)} a ${mmss(s * b)} por km`; }
+  if (m === 'ritmo') { const s = marcaAtual(p, 't5k') * 60 / 5, [a, b] = RITMO[i]; return `${mmss(s * a)} a ${mmss(s * b)} por km`; }
   return SENTIR[i];
 }
 
